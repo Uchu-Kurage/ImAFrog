@@ -30,7 +30,7 @@ export class Collider {
     }
     this.geometry = mergeGeometries(geos);
     this.geometry.computeVertexNormals();
-    this.bvh = new MeshBVH(this.geometry, { maxLeafSize: 8 });
+    this.bvh = new MeshBVH(this.geometry, { maxLeafSize: 8, maxDepth: 64 });
     this._target = { point: new THREE.Vector3(), distance: 0, faceIndex: 0 };
   }
 

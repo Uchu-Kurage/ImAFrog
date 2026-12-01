@@ -37,54 +37,119 @@ export function heightAt(x, z) {
 // 草シェーダー用データ：R=高さ G=草の密度 B=枯れ具合（地形の頂点と1対1）
 const grassData = new Float32Array(N * N * 4);
 
-export function createTerrain(detail) {
-  const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_SEG, TERRAIN_SEG);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
-  geo.computeVertexNormals();
-  const nor = geo.attributes.normal;
+// 中心部だけ細かいメッシュにして、カエル目線でも起伏がなめらかに見えるようにする
+export const INNER_HALF = CELL * 79; // 外側メッシュの頂点にぴったり合わせる（約80m）
+const UV_SCALE = 1 / 2.5; // 地面ディテールの繰り返し（ワールド座標）
 
-  const colors = new Float32Array(pos.count * 3);
-  const cLush = new THREE.Color(0x34501f), cGrass = new THREE.Color(0x4c6a28), cDry = new THREE.Color(0x7d7a40);
-  const cDirt = new THREE.Color(0x6b5639), cMud = new THREE.Color(0x372f22), cRock = new THREE.Color(0x77746a);
-  const cForest = new THREE.Color(0x34442a);
-  const c = new THREE.Color();
+const cLush = new THREE.Color(0x34501f), cGrass = new THREE.Color(0x4c6a28), cDry = new THREE.Color(0x7d7a40);
+const cDirt = new THREE.Color(0x6b5639), cMud = new THREE.Color(0x372f22), cRock = new THREE.Color(0x77746a);
+const cForest = new THREE.Color(0x34442a);
+
+function groundColor(x, z, h, ny, c) {
+  const r = Math.hypot(x, z);
+  c.copy(cLush).lerp(cGrass, nCol(x * 0.03, z * 0.03) * 0.5 + 0.5);
+  c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.55);
+  c.lerp(cDirt, smoothstep(0.5, 0.12, h));
+  c.lerp(cMud, smoothstep(0.05, -0.6, h));
+  c.lerp(cForest, smoothstep(110, 170, r) * 0.7);
+  c.lerp(cRock, smoothstep(0.82, 0.62, ny));
+  return c;
+}
+
+function gridGeometry(size, seg, cx, cz, skirt) {
+  // skirt: 外周にもう1列、少し下げた頂点を足して継ぎ目の隙間を隠す
+  const extra = skirt ? 1 : 0;
+  const step = size / seg;
+  const n = seg + 1 + extra * 2;
+  const geo = new THREE.PlaneGeometry(step * (n - 1), step * (n - 1), n - 1, n - 1);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(cx, 0, cz);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const x = pos.getX(k), z = pos.getZ(k);
+      const edge = skirt && (i === 0 || j === 0 || i === n - 1 || j === n - 1);
+      pos.setY(k, heightAt(x, z) - (edge ? 0.5 : 0));
+      uv.setXY(k, x * UV_SCALE, z * UV_SCALE);
+    }
+  }
+  geo.computeVertexNormals();
+  if (skirt) {
+    // スカートに引っぱられた外周の法線を、地形の傾きから直接求め直す
+    const nor = geo.attributes.normal, v = new THREE.Vector3();
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (!(i <= 1 || j <= 1 || i >= n - 2 || j >= n - 2)) continue;
+      const k = j * n + i, x = pos.getX(k), z = pos.getZ(k), e = step;
+      v.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
+      nor.setXYZ(k, v.x, v.y, v.z);
+    }
+  }
+  return geo;
+}
+
+function paint(geo) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const colors = new Float32Array(pos.count * 3), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    groundColor(pos.getX(i), pos.getZ(i), pos.getY(i), nor.getY(i), c);
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
+export function createTerrain(detail, { innerSeg = 512 } = {}) {
+  // 外側：1m 間隔。草のデータもここから作る
+  const outer = gridGeometry(TERRAIN_SIZE, TERRAIN_SEG, 0, 0, false);
+  const pos = outer.attributes.position, nor = outer.attributes.normal;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i), ny = nor.getY(i);
     const r = Math.hypot(x, z);
-    c.copy(cLush).lerp(cGrass, nCol(x * 0.03, z * 0.03) * 0.5 + 0.5);
-    const dry = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));
-    c.lerp(cDry, dry * 0.55);
-    c.lerp(cDirt, smoothstep(0.5, 0.12, h));
-    c.lerp(cMud, smoothstep(0.05, -0.6, h));
-    c.lerp(cForest, smoothstep(110, 170, r) * 0.7);
-    c.lerp(cRock, smoothstep(0.82, 0.62, ny));
-    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
-
     let d = smoothstep(0.1, 0.4, h) * smoothstep(0.72, 0.9, ny);
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * 0.07, z * 0.07, 2));
     d *= 1 - smoothstep(130, 170, r);
     grassData[i * 4] = h;
     grassData[i * 4 + 1] = d;
-    grassData[i * 4 + 2] = dry;
+    grassData[i * 4 + 2] = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));
     grassData[i * 4 + 3] = 1;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  paint(outer);
+  // 中心部の三角形を抜く
+  const idx = outer.index.array, keep = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    let cx = 0, cz = 0;
+    for (let k = 0; k < 3; k++) { cx += pos.getX(idx[t + k]); cz += pos.getZ(idx[t + k]); }
+    cx /= 3; cz /= 3;
+    if (Math.abs(cx) < INNER_HALF && Math.abs(cz) < INNER_HALF) continue;
+    keep.push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  outer.setIndex(keep);
+  // 穴の縁をわずかに下げ、内側メッシュとの継ぎ目に空が透けないようにする
+  const lim = INNER_HALF + CELL * 0.5;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(pos.getX(i)), az = Math.abs(pos.getZ(i));
+    if (ax < lim && az < lim && (ax > INNER_HALF - 0.01 || az > INNER_HALF - 0.01)) pos.setY(i, pos.getY(i) - 0.05);
+  }
 
-  const rep = TERRAIN_SIZE / 3.5;
-  for (const t of [detail.map, detail.normal]) t.repeat.set(rep, rep);
+  // 内側：細かいメッシュ
+  const inner = gridGeometry(INNER_HALF * 2, innerSeg, 0, 0, true);
+  paint(inner);
+
+  for (const t of [detail.map, detail.normal]) t.repeat.set(1, 1);
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: detail.map,
     normalMap: detail.normal,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2(0.3, 0.3),
     roughness: 0.95,
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  mesh.name = 'terrain';
-  return mesh;
+  return [outer, inner].map((g, i) => {
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.receiveShadow = true;
+    mesh.name = i ? 'terrain-inner' : 'terrain-outer';
+    return mesh;
+  });
 }
 
 // 岩や木の根元には草を生やさない

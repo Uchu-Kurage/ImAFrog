@@ -80,9 +80,9 @@ export function makeGroundDetail() {
     col[i * 4 + 1] = v * 255;
     col[i * 4 + 2] = v * 255 * 0.93;
     col[i * 4 + 3] = 255;
-    hgt[i] = c * 0.35 + f * 0.65;
+    hgt[i] = c * 0.08 + f * 0.92;
   }
-  return { map: dataTex(col, S, S, true), normal: normalMap(hgt, S, S, 22) };
+  return { map: dataTex(col, S, S, true), normal: normalMap(hgt, S, S, 14) };
 }
 
 // 岩用のゴツゴツしたディテール

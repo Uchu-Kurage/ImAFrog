@@ -98,9 +98,10 @@ async function init() {
 
   await progress(0.25, '地形をつくっています…');
   const colliders = [];
-  const terrain = createTerrain(ground);
-  scene.add(terrain);
-  colliders.push(terrain);
+  for (const m of createTerrain(ground, { innerSeg: LOW ? 256 : 512 })) {
+    scene.add(m);
+    colliders.push(m);
+  }
 
   await progress(0.42, '岩を置いています…');
   const rocks = createRocks(scene, colliders, rockDetail);
