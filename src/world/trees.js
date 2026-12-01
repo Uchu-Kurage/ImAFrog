@@ -1,0 +1,207 @@
+// 木：登れる幹と枝、風に揺れる葉、遠景の森
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createNoise3D, createNoise2D, mulberry32 } from '../noise.js';
+import { patchMaterial, windPatch } from '../shared.js';
+import { tubeGeometry } from './geometry.js';
+import { heightAt, pondDistance, stampGrass } from './terrain.js';
+
+export function createTrees(scene, colliders, { bark, leafTex, avoid }) {
+  const rnd = mulberry32(4242);
+  const noise = createNoise3D(rnd);
+
+  bark.map.repeat.set(1, 1);
+  const barkMat = new THREE.MeshStandardMaterial({
+    map: bark.map, normalMap: bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.95, color: 0xb8ac9c,
+  });
+
+  const leafMat = new THREE.MeshStandardMaterial({
+    map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75, alphaToCoverage: true,
+  });
+  patchMaterial(leafMat, 'leaf', windPatch({ strength: 0.06, heightExpr: 'uv.y', sss: 1.3 }));
+  const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: 0.45, depthPacking: THREE.RGBADepthPacking });
+
+  // 位置決め：スタート近くに1本＋池のまわり
+  const spots = [{ x: 8.5, z: 31 }];
+  let tries = 0;
+  while (spots.length < 8 && tries++ < 3000) {
+    const a = rnd() * Math.PI * 2, r = 30 + rnd() * 50;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (pondDistance(x, z) < 29) continue;
+    if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 15)) continue;
+    if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 3)) continue;
+    spots.push({ x, z });
+  }
+
+  const leafMatrices = [];
+  const leafColors = [];
+  const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
+  const leafPalette = [0x9cc06a, 0x86b45a, 0xb4c878, 0x7aa850, 0xc8cf7a];
+
+  function addCluster(center, radius, n) {
+    for (let i = 0; i < n; i++) {
+      tmpP.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
+      if (tmpP.lengthSq() > 1) { i--; continue; }
+      tmpP.y *= 0.65;
+      tmpP.multiplyScalar(radius).add(center);
+      tmpE.set(rnd() * Math.PI * 2, rnd() * Math.PI * 2, rnd() * Math.PI * 2);
+      tmpQ.setFromEuler(tmpE);
+      const s = 1.1 + rnd() * 0.7;
+      tmpS.set(s, s, s);
+      leafMatrices.push(tmpM.compose(tmpP, tmpQ, tmpS).clone());
+      leafColors.push(new THREE.Color(leafPalette[Math.floor(rnd() * leafPalette.length)]));
+    }
+  }
+
+  const trunks = [];
+  for (const { x, z } of spots) {
+    const H = 12 + rnd() * 6;
+    const R = 0.5 + rnd() * 0.35;
+    const ph = rnd() * 10, ph2 = rnd() * 10;
+    const lx = (rnd() - 0.5) * 1.6, lz = (rnd() - 0.5) * 1.6;
+    const base = heightAt(x, z) - 0.6;
+    const trunkPath = (t, out) => out.set(
+      x + Math.sin(t * 2.3 + ph) * 0.35 * t + lx * t * t,
+      base + t * H,
+      z + Math.cos(t * 1.9 + ph) * 0.35 * t + lz * t * t,
+    );
+    const trunkRadius = (t, th) => {
+      const hh = t * H;
+      const flare = 1 + 1.1 * Math.exp(-hh / 0.9);
+      const roots = 1 + 0.5 * Math.pow(Math.max(0, Math.cos(5 * th + ph2)), 3) * Math.exp(-hh / 1.4);
+      const bump = 1 + 0.05 * noise(Math.cos(th) * 1.5, hh * 0.6, Math.sin(th) * 1.5);
+      return R * (1 - 0.6 * t) * flare * roots * bump;
+    };
+    const parts = [tubeGeometry(trunkPath, trunkRadius, { lenSegs: 56, radSegs: 36, uRepeat: Math.round(R * 6), vScale: 0.6 })];
+
+    // 枝
+    const nb = 4 + Math.floor(rnd() * 3);
+    const start = new THREE.Vector3(), dir = new THREE.Vector3(), end = new THREE.Vector3();
+    for (let b = 0; b < nb; b++) {
+      const t0 = 0.38 + (b / nb) * 0.45 + rnd() * 0.05;
+      trunkPath(t0, start);
+      const a = rnd() * Math.PI * 2;
+      dir.set(Math.cos(a), 0.45 + rnd() * 0.6, Math.sin(a)).normalize();
+      const L = 3.5 + rnd() * 3;
+      const br = R * (1 - 0.6 * t0) * 0.42;
+      const s0 = start.clone(), d0 = dir.clone();
+      const droop = 0.4 + rnd() * 0.6;
+      const path = (t, out) => out.copy(s0).addScaledVector(d0, t * L).add(tmpP.set(0, -Math.sin(t * Math.PI) * droop * 0.5 + t * t * 0.6, 0));
+      const rad = (t) => br * (1 - 0.72 * t);
+      parts.push(tubeGeometry(path, rad, { lenSegs: 16, radSegs: 14, uRepeat: 2, vScale: 0.6 }));
+      path(1, end);
+      addCluster(end, 2.0 + rnd() * 0.8, 340);
+      path(0.6, end);
+      addCluster(end, 1.5, 160);
+    }
+    trunkPath(1, end);
+    addCluster(end.add(tmpP.set(0, 0.8, 0)), 2.8, 520);
+
+    const geo = mergeGeometries(parts);
+    const mesh = new THREE.Mesh(geo, barkMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    colliders.push(mesh);
+    stampGrass(x, z, R * 2.6, 0.15);
+    trunks.push({ x, z, r: R * 2 });
+  }
+
+  const leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafMat, leafMatrices.length);
+  leafMatrices.forEach((m, i) => { leaves.setMatrixAt(i, m); leaves.setColorAt(i, leafColors[i]); });
+  leaves.castShadow = true;
+  leaves.receiveShadow = true;
+  leaves.customDepthMaterial = leafDepth;
+  leaves.computeBoundingSphere();
+  scene.add(leaves);
+
+  createMushrooms(scene, colliders, trunks, rnd);
+  createForest(scene, rnd);
+  return trunks;
+}
+
+// 足場になるキノコ
+function createMushrooms(scene, colliders, trunks, rnd) {
+  const capMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0xece4cf, roughness: 0.8 });
+  const n2 = createNoise2D(rnd);
+  for (const t of trunks) {
+    const n = 3 + Math.floor(rnd() * 4);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2, d = t.r * 0.7 + 0.4 + rnd() * 1.6;
+      const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
+      const s = 0.6 + rnd() * 0.9;
+      const stemH = 0.16 * s, capR = 0.11 * s;
+      const g = new THREE.Group();
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(capR * 0.28, capR * 0.36, stemH, 14), stemMat);
+      stem.position.y = stemH / 2;
+      const capGeo = new THREE.SphereGeometry(capR, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      capGeo.scale(1, 0.62, 1);
+      const cp = capGeo.attributes.position;
+      const col = new Float32Array(cp.count * 3);
+      const red = new THREE.Color(0xc2321c), white = new THREE.Color(0xf4efe0), c = new THREE.Color();
+      for (let k = 0; k < cp.count; k++) {
+        const spot = n2(cp.getX(k) * 90 + i * 7, cp.getZ(k) * 90 + cp.getY(k) * 40) > 0.62 ? 1 : 0;
+        c.copy(red).lerp(white, spot * 0.9);
+        col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      }
+      capGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.y = stemH * 0.92;
+      const gill = new THREE.Mesh(new THREE.CircleGeometry(capR * 0.97, 28), stemMat);
+      gill.rotation.x = Math.PI / 2;
+      gill.position.y = stemH * 0.92 + capR * 0.62 * Math.cos(Math.PI * 0.55) + 0.001;
+      g.add(stem, cap, gill);
+      g.position.set(x, heightAt(x, z) - 0.02, z);
+      g.rotation.set((rnd() - 0.5) * 0.25, rnd() * 6, (rnd() - 0.5) * 0.25);
+      for (const m of [stem, cap]) { m.castShadow = true; m.receiveShadow = true; colliders.push(m); }
+      scene.add(g);
+    }
+  }
+}
+
+// 外周の丘に並ぶ遠景の森（軽量）
+function createForest(scene, rnd) {
+  const count = 900;
+  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.45, 1, 6);
+  trunkGeo.translate(0, 0.5, 0);
+  let crownGeo = new THREE.IcosahedronGeometry(1, 4);
+  crownGeo.deleteAttribute('normal');
+  crownGeo.deleteAttribute('uv');
+  crownGeo = mergeVertices(crownGeo);
+  const noise = createNoise3D(rnd);
+  const p = crownGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const r = 1 + noise(x * 1.6, y * 1.6, z * 1.6) * 0.25 + noise(x * 5, y * 5, z * 5) * 0.06;
+    p.setXYZ(i, x * r, y * r * 1.15, z * r);
+  }
+  crownGeo.computeVertexNormals();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3d30, roughness: 1 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, count * 3);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
+  const pal = [0x26391b, 0x2f4520, 0x384f24, 0x223419, 0x3f5126];
+  const col = new THREE.Color();
+  let ci = 0;
+  for (let i = 0; i < count; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 95 + Math.pow(rnd(), 0.7) * 150;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const h = heightAt(x, z);
+    const H = 7 + rnd() * 9;
+    q.identity();
+    trunks.setMatrixAt(i, m.compose(v.set(x, h - 0.5, z), q, s.set(1 + H * 0.05, H * 0.75, 1 + H * 0.05)));
+    for (let k = 0; k < 3; k++) {
+      const cr = H * (0.3 - k * 0.06) * (0.8 + rnd() * 0.4);
+      q.setFromEuler(new THREE.Euler(0, rnd() * 6, 0));
+      const off = k === 0 ? 0 : H * 0.18;
+      crowns.setMatrixAt(ci, m.compose(v.set(x + (rnd() - 0.5) * off * 2, h + H * (0.66 + k * 0.17), z + (rnd() - 0.5) * off * 2), q, s.set(cr, cr * 0.85, cr)));
+      col.setHex(pal[Math.floor(rnd() * pal.length)]);
+      crowns.setColorAt(ci++, col);
+    }
+  }
+  trunks.receiveShadow = crowns.receiveShadow = true;
+  scene.add(trunks, crowns);
+}

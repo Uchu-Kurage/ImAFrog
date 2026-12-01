@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a2414" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="I'm A Frog" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>I'm A Frog</title>
+  <link rel="icon" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loading">
+    <div class="loading-inner">
+      <div class="title">I'm A Frog</div>
+      <div class="bar"><div id="loading-fill"></div></div>
+      <div id="loading-text">準備中…</div>
+    </div>
+  </div>
+
+  <div id="start" class="hidden">
+    <div class="start-card">
+      <div class="title">I'm A Frog</div>
+      <p class="lead">夕暮れの池のほとりを、カエルになって歩き回ろう。</p>
+      <ul class="keys" id="start-keys">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>移動（壁や木にもそのまま登れる）</span></li>
+        <li><kbd>マウス</kbd><span>視点 ／ ホイールで距離</span></li>
+        <li><kbd>Space</kbd><span>ジャンプ（長押しで溜めジャンプ）</span></li>
+        <li><kbd>Shift</kbd><span>ぴょんぴょん跳ねて移動</span></li>
+        <li><kbd>C</kbd><span>壁から手を離す</span></li>
+        <li><kbd>R</kbd><span>スタート地点に戻る</span></li>
+        <li><kbd>H</kbd><span>操作ヘルプの表示切替</span></li>
+      </ul>
+      <div class="cta" id="start-cta">クリックしてスタート</div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <svg id="stamina" viewBox="0 0 44 44">
+      <circle class="bg" cx="22" cy="22" r="18" />
+      <circle id="stamina-arc" class="fg" cx="22" cy="22" r="18" />
+    </svg>
+    <div id="charge"><div id="charge-fill"></div></div>
+    <div id="help">
+      WASD 移動 ・ Space 長押し 溜めジャンプ ・ Shift ぴょんぴょん ・ C 手を離す ・ R リスポーン ・ H ヘルプ
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

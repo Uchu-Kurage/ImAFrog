@@ -1,0 +1,162 @@
+:root {
+  --ink: #f6f1e4;
+  --ink-dim: rgba(246, 241, 228, 0.7);
+  --glass: rgba(18, 24, 18, 0.42);
+  --accent: #a6e05a;
+  --warn: #ff9a4a;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0f0b;
+  color: var(--ink);
+  font-family: 'Zen Maru Gothic', system-ui, sans-serif;
+  user-select: none;
+}
+
+#app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+.hidden { display: none !important; }
+
+.title {
+  font-size: clamp(40px, 7vw, 84px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* ローディング */
+#loading {
+  position: fixed; inset: 0;
+  display: grid; place-items: center;
+  background: radial-gradient(ellipse at 50% 60%, #2b3a22 0%, #0b0f0b 70%);
+  z-index: 30;
+  transition: opacity 0.8s ease;
+}
+#loading.fade { opacity: 0; pointer-events: none; }
+.loading-inner { text-align: center; }
+.bar {
+  width: min(320px, 70vw); height: 4px; margin: 28px auto 14px;
+  background: rgba(255, 255, 255, 0.12); border-radius: 4px; overflow: hidden;
+}
+#loading-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.25s ease; }
+#loading-text { color: var(--ink-dim); font-size: 14px; }
+
+/* スタート画面 */
+#start {
+  position: fixed; inset: 0;
+  display: grid; place-items: center;
+  background: linear-gradient(180deg, rgba(0,0,0,0.0) 0%, rgba(0,0,0,0.45) 100%);
+  z-index: 20;
+  cursor: pointer;
+}
+.start-card { text-align: center; padding: 16px; }
+.lead { color: var(--ink-dim); margin: 6px 0 26px; font-size: 16px; }
+.keys {
+  list-style: none; padding: 18px 24px; margin: 0 auto 26px;
+  display: grid; width: fit-content; gap: 9px; text-align: left;
+  background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px;
+  font-size: 14px;
+}
+.keys li { display: flex; align-items: center; gap: 6px; }
+.keys span { margin-left: 8px; color: var(--ink-dim); }
+kbd {
+  font-family: inherit; font-size: 12px;
+  min-width: 26px; padding: 3px 7px; text-align: center;
+  border-radius: 6px; background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.cta {
+  display: inline-block; padding: 12px 28px; border-radius: 999px;
+  background: var(--accent); color: #17220f; font-weight: 700;
+  animation: pulse 2.2s ease-in-out infinite;
+}
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+
+/* HUD */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+#stamina {
+  position: absolute; left: calc(50% + 70px); top: 50%;
+  width: 44px; height: 44px; transform: translateY(-50%) rotate(-90deg);
+  opacity: 0; transition: opacity 0.4s ease;
+}
+#stamina.show { opacity: 1; }
+#stamina circle { fill: none; stroke-width: 4; }
+#stamina .bg { stroke: rgba(0, 0, 0, 0.3); }
+#stamina .fg { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 113.1; stroke-dashoffset: 0; transition: stroke 0.3s; }
+#stamina.low .fg { stroke: var(--warn); }
+
+#charge {
+  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
+  width: 160px; height: 5px; border-radius: 5px;
+  background: rgba(0, 0, 0, 0.3); overflow: hidden;
+  opacity: 0; transition: opacity 0.2s ease;
+}
+#charge.show { opacity: 1; }
+#charge-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #d8f59a, var(--accent)); }
+
+#help {
+  position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 7px 16px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  color: var(--ink-dim);
+}
+#status {
+  position: absolute; left: 20px; top: 18px; font-size: 13px; color: var(--ink-dim);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* ---- スマホ（タッチ操作） ---- */
+html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+.is-touch #help { display: none; }
+.is-touch #status { top: calc(14px + env(safe-area-inset-top)); left: calc(16px + env(safe-area-inset-left)); }
+.is-touch .keys { font-size: 13px; padding: 14px 18px; }
+@media (max-height: 500px) {
+  .is-touch .title { font-size: 34px; }
+  .is-touch .lead { display: none; }
+  .is-touch .keys { margin: 10px auto 12px; gap: 5px; padding: 10px 16px; font-size: 12px; }
+  .is-touch .cta { padding: 9px 24px; }
+}
+
+#touch-layer { position: fixed; inset: 0; z-index: 11; touch-action: none; }
+
+#stick {
+  position: fixed; z-index: 12; width: 112px; height: 112px;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08); border: 2px solid rgba(255, 255, 255, 0.25);
+  pointer-events: none; opacity: 0; transition: opacity 0.15s;
+}
+#stick.on { opacity: 1; }
+#stick-knob {
+  position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(246, 241, 228, 0.55); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+.tbtn {
+  position: fixed; z-index: 12; touch-action: none; user-select: none; -webkit-user-select: none;
+  border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.3);
+  background: rgba(18, 24, 18, 0.38); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  color: var(--ink); font-family: inherit; font-weight: 700; font-size: 14px;
+  display: grid; place-items: center; padding: 0;
+  transition: transform 0.08s, background 0.15s;
+}
+.tbtn.on { background: rgba(166, 224, 90, 0.55); color: #17220f; transform: scale(0.94); }
+#btn-jump {
+  width: 92px; height: 92px; font-size: 15px;
+  right: calc(28px + env(safe-area-inset-right)); bottom: calc(30px + env(safe-area-inset-bottom));
+}
+.tbtn.small { width: 60px; height: 60px; font-size: 13px; }
+#btn-hop { right: calc(132px + env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom)); }
+#btn-release { right: calc(56px + env(safe-area-inset-right)); bottom: calc(134px + env(safe-area-inset-bottom)); }
+.tbtn.tiny {
+  width: 40px; height: 40px; font-size: 18px;
+  right: calc(16px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top));
+}
+.is-touch #charge { bottom: calc(140px + env(safe-area-inset-bottom)); }

@@ -1,0 +1,275 @@
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+import { globalUniforms, SUN_DIR } from './shared.js';
+import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makePadTexture, makeBlobTexture } from './textures.js';
+import { createTerrain, buildGrassTexture, heightAt, WATER_Y } from './world/terrain.js';
+import { createGrass } from './world/grass.js';
+import { createRocks } from './world/rocks.js';
+import { createTrees } from './world/trees.js';
+import { createWater, createPondLife } from './world/pond.js';
+import { createPollen, WaterFx } from './world/fx.js';
+import { Collider } from './collision.js';
+import { FrogModel } from './frog/model.js';
+import { FrogController } from './frog/controller.js';
+import { CameraRig } from './camera.js';
+import { Input, IS_TOUCH } from './input.js';
+import { setupTouch } from './touch.js';
+
+const params = new URLSearchParams(location.search);
+// スマホは自動で軽量設定（?q=high / ?q=low で上書き）
+const LOW = params.get('q') ? params.get('q') === 'low' : IS_TOUCH;
+
+const $ = (id) => document.getElementById(id);
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+async function progress(p, text) {
+  $('loading-fill').style.width = `${p * 100}%`;
+  $('loading-text').textContent = text;
+  await nextFrame();
+}
+
+async function init() {
+  // --- レンダラー ---
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  const pixelRatio = Math.min(devicePixelRatio, LOW ? 1.25 : 1.5);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.5;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  $('app').appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const fovFor = (aspect) => (aspect < 1 ? 78 : 60); // 縦画面は広角に
+  const camera = new THREE.PerspectiveCamera(fovFor(innerWidth / innerHeight), innerWidth / innerHeight, 0.02, 1400);
+  camera.layers.enable(1);
+
+  await progress(0.05, '空を描いています…');
+
+  // --- 空・環境光 ---
+  const sky = new Sky();
+  sky.scale.setScalar(10000);
+  const su = sky.material.uniforms;
+  su.turbidity.value = 4;
+  su.rayleigh.value = 1.7;
+  su.mieCoefficient.value = 0.004;
+  su.mieDirectionalG.value = 0.8;
+  su.sunPosition.value.copy(SUN_DIR);
+  su.cloudCoverage.value = 0.35;
+  su.cloudDensity.value = 0.45;
+  scene.add(sky);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const envSky = new Sky();
+  envSky.scale.setScalar(10000);
+  for (const k of Object.keys(su)) {
+    const v = su[k].value;
+    envSky.material.uniforms[k].value = v?.clone ? v.clone() : v;
+  }
+  envScene.add(envSky);
+  scene.environment = pmrem.fromScene(envScene).texture;
+  scene.environmentIntensity = 0.75;
+  scene.fog = new THREE.FogExp2(0xa9b6b8, 0.0055);
+
+  const sun = new THREE.DirectionalLight(0xffdcb0, 3.0);
+  sun.castShadow = true;
+  const SH = 28;
+  sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
+  Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 160 });
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun, sun.target);
+  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.25));
+
+  await progress(0.12, 'テクスチャを生成しています…');
+  const ground = makeGroundDetail();
+  const rockDetail = makeRockDetail();
+  const bark = makeBark();
+  const waterNormals = makeWaterNormals();
+
+  await progress(0.25, '地形をつくっています…');
+  const colliders = [];
+  const terrain = createTerrain(ground);
+  scene.add(terrain);
+  colliders.push(terrain);
+
+  await progress(0.42, '岩を置いています…');
+  const rocks = createRocks(scene, colliders, rockDetail);
+
+  await progress(0.55, '木を育てています…');
+  createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks });
+
+  await progress(0.66, '池をつくっています…');
+  const water = createWater(scene, waterNormals, LOW ? 384 : 768);
+  createPondLife(scene, colliders, makePadTexture(), bark);
+  const fx = new WaterFx(scene);
+  const pollen = createPollen(LOW ? 400 : 1200);
+  scene.add(pollen.object);
+
+  await progress(0.74, '草を生やしています…');
+  const grass = createGrass(buildGrassTexture(), { count: LOW ? 70000 : 240000 });
+  scene.add(grass.mesh);
+
+  await progress(0.82, '当たり判定を計算しています…');
+  const collider = new Collider(colliders);
+
+  await progress(0.94, 'カエルを起こしています…');
+  const input = new Input(renderer.domElement);
+  const frogModel = new FrogModel();
+  scene.add(frogModel.root);
+  const frog = new FrogController(collider, input, camera, fx);
+  frog.respawn(0, 25.5, new THREE.Vector3(0, 0, -1));
+  const rig = new CameraRig(camera, collider);
+  rig.snap(frog.pos);
+
+  // 接地影（小さなカエルを地面になじませる）
+  const blob = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.34),
+    new THREE.MeshBasicMaterial({ map: makeBlobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+  );
+  scene.add(blob);
+
+  // --- ポストプロセス ---
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LOW ? 0 : 4 });
+  const composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.35, 3.0);
+  if (params.get('bloom') === '1') composer.addPass(bloom);
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `
+      uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        vec2 d = vUv - 0.5;
+        c.rgb *= 1.0 - dot(d, d) * 0.75;
+        c.rgb *= vec3(1.03, 1.0, 0.95);
+        gl_FragColor = c;
+      }`,
+  }));
+  composer.addPass(new OutputPass());
+  composer.setPixelRatio(pixelRatio);
+  composer.setSize(innerWidth, innerHeight);
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.fov = fovFor(camera.aspect);
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+    composer.setSize(innerWidth, innerHeight);
+  });
+
+  // --- UI ---
+  $('loading').classList.add('fade');
+  setTimeout(() => $('loading').remove(), 900);
+  if (IS_TOUCH) {
+    document.body.classList.add('is-touch');
+    $('start-keys').innerHTML = `
+      <li><kbd>左側をドラッグ</kbd><span>移動（壁や木にもそのまま登れる）</span></li>
+      <li><kbd>右側をドラッグ</kbd><span>視点 ／ 2本指ピンチで距離</span></li>
+      <li><kbd>ジャンプ</kbd><span>長押しで溜めジャンプ</span></li>
+      <li><kbd>ぴょん</kbd><span>オンでぴょんぴょん跳ねて移動</span></li>
+      <li><kbd>離す</kbd><span>壁から手を離す</span></li>`;
+    $('start-cta').textContent = 'タップしてスタート';
+  }
+  $('start').classList.remove('hidden');
+  let started = false;
+  $('start').addEventListener('click', () => {
+    started = true;
+    $('start').classList.add('hidden');
+    $('hud').classList.remove('hidden');
+    if (IS_TOUCH) {
+      setupTouch(input);
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+    input.lock();
+  });
+  renderer.domElement.addEventListener('click', () => { if (started && !input.locked) input.lock(); });
+
+  const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
+  const helpEl = $('help'), statusEl = $('status');
+
+  window.__game = { frog, rig, camera, scene, renderer };
+
+  // --- ループ ---
+  let last = performance.now();
+  const lightOffset = SUN_DIR.clone().multiplyScalar(70);
+  const texel = (SH * 2) / sun.shadow.mapSize.x;
+  const lightBasis = new THREE.Matrix4().lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
+  const lightInv = lightBasis.clone().invert();
+  const tmp = new THREE.Vector3(), grassCenter = new THREE.Vector3(), down = new THREE.Vector3();
+  const blobQ = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
+
+  function frame() {
+    const now = performance.now();
+    const dt = Math.min((now - last) / 1000, 1 / 30);
+    last = now;
+    globalUniforms.uTime.value += dt;
+
+    if (started) {
+      rig.input(input.mouseDX, input.mouseDY, input.wheel);
+      frog.update(dt);
+      if (input.pressed('KeyH')) helpEl.classList.toggle('hidden');
+    }
+    frogModel.root.position.copy(frog.pos);
+    frogModel.root.quaternion.copy(frog.quat);
+    frogModel.update(dt, frog.anim);
+    rig.update(dt, frog.pos, frog.up);
+
+    // 影カメラをカエルに追従（テクセル単位でスナップしてチラつき防止）
+    tmp.copy(frog.pos).applyMatrix4(lightInv);
+    tmp.x = Math.round(tmp.x / texel) * texel;
+    tmp.y = Math.round(tmp.y / texel) * texel;
+    tmp.applyMatrix4(lightBasis);
+    sun.target.position.copy(tmp);
+    sun.position.copy(tmp).add(lightOffset);
+
+    // 草の中心はカメラの少し前
+    camera.getWorldDirection(grassCenter);
+    grassCenter.y = 0;
+    grassCenter.normalize().multiplyScalar(6).add(camera.position);
+    grass.update(grassCenter, frog.pos);
+    pollen.update(camera.position, renderer.getPixelRatio() * innerHeight / 900 * 2.5);
+    su.time.value += dt;
+    fx.update(dt);
+
+    // 接地影
+    down.copy(frog.up).negate();
+    const hit = collider.raycast(frog.pos, down, 3);
+    if (hit) {
+      blob.visible = true;
+      blob.position.copy(hit.point).addScaledVector(hit.normal, 0.004);
+      blob.quaternion.copy(blobQ.setFromUnitVectors(Z, hit.normal));
+      const h = hit.distance - frog.radius;
+      blob.material.opacity = THREE.MathUtils.clamp(1 - h / 1.5, 0, 1);
+      blob.scale.setScalar(1 + h * 0.5);
+    } else blob.visible = false;
+
+    // HUD
+    const showStamina = frog.stamina < 0.999 || frog.onWall;
+    staminaEl.classList.toggle('show', showStamina);
+    staminaEl.classList.toggle('low', frog.stamina < 0.25);
+    arcEl.style.strokeDashoffset = `${113.1 * (1 - frog.stamina)}`;
+    chargeEl.classList.toggle('show', frog.charging);
+    chargeFill.style.width = `${frog.charge * 100}%`;
+    statusEl.textContent = frog.state === 'swim' ? '泳いでいる' : frog.onWall ? '貼りついている' : '';
+
+    composer.render();
+    input.endFrame();
+    requestAnimationFrame(frame);
+  }
+  frame();
+}
+
+init().catch((e) => {
+  console.error(e);
+  $('loading-text').textContent = `エラー: ${e.message}`;
+});
