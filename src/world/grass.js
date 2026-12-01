@@ -4,7 +4,7 @@ import { mulberry32 } from '../noise.js';
 import { globalUniforms, patchMaterial } from '../shared.js';
 import { TERRAIN_SIZE, TERRAIN_SEG } from './terrain.js';
 
-export function createGrass(heightTex, { count = 160000, patch = 34 } = {}) {
+export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
   // 1本の葉：先細りの帯（4分割）
   const segs = 4;
   const pos = [], uv = [], nrm = [], idx = [];
@@ -36,7 +36,7 @@ export function createGrass(heightTex, { count = 160000, patch = 34 } = {}) {
     offsets[i * 2] = rnd() * patch;
     offsets[i * 2 + 1] = rnd() * patch;
     params[i * 4] = rnd() * Math.PI * 2;                    // 向き
-    params[i * 4 + 1] = 0.09 + Math.pow(rnd(), 1.5) * 0.32;  // 高さ
+    params[i * 4 + 1] = 0.08 + Math.pow(rnd(), 1.5) * 0.26;  // 高さ
     params[i * 4 + 2] = 0.008 + rnd() * 0.01;                // 幅
     params[i * 4 + 3] = rnd();                               // 個体差
   }

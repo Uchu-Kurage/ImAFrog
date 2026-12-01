@@ -87,18 +87,18 @@ export function createRocks(scene, colliders, rockDetail) {
   }
 
   // 池の向こう岸の崖（登れる高台）
-  place(-6, -30, 9, 6.5, 7);
-  place(2.5, -33, 7, 8.5, 6.5);
-  place(-13, -27, 5, 3.6, 5);
-  place(9, -29, 4.5, 3, 4);
+  place(-4, -15, 6, 4.5, 5);
+  place(2, -16.5, 5, 6, 4.5);
+  place(-7, -14, 3.5, 2.5, 3.5);
+  place(5, -15, 3, 2, 2.8);
   // スタート付近の登りやすい岩
-  place(4.5, 22, 2.2, 1.4, 1.8);
-  place(-3.5, 31, 3.4, 2.6, 2.8);
+  place(3.5, 11.5, 2.2, 1.4, 1.8);
+  place(-3, 16, 3.4, 2.6, 2.8);
 
   // 池の中の飛び石
   let tries = 0, stones = 0;
   while (stones < 7 && tries++ < 400) {
-    const a = rnd() * Math.PI * 2, rr = 6 + rnd() * 16;
+    const a = rnd() * Math.PI * 2, rr = 3 + rnd() * 7;
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     const floor = heightAt(x, z);
     if (floor > -0.25 || floor < -1.4) continue;
@@ -113,11 +113,11 @@ export function createRocks(scene, colliders, rockDetail) {
   tries = 0;
   let count = 0;
   while (count < 34 && tries++ < 2000) {
-    const a = rnd() * Math.PI * 2, rr = 20 + Math.pow(rnd(), 0.8) * 22;
+    const a = rnd() * Math.PI * 2, rr = 11 + Math.pow(rnd(), 0.8) * 10;
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     const pd = pondDistance(x, z);
-    if (pd < 21) continue;
-    if (Math.hypot(x, z - 26) < 5) continue; // スタート地点
+    if (pd < 11.5) continue;
+    if (Math.hypot(x, z - 13) < 3) continue; // スタート地点
     if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 3)) continue;
     const big = rnd() < 0.25;
     const s = big ? 2 + rnd() * 2.5 : 0.35 + rnd() * 1.4;

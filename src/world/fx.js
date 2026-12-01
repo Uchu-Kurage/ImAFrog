@@ -121,18 +121,18 @@ export class WaterFx {
   }
 
   splash(x, z, power = 1) {
-    this.ripple(x, z, 0.7 * power + 0.3, 1, 2.2);
-    setTimeout(() => this.ripple(x, z, 0.5 * power + 0.2, 0.6, 1.8), 180);
+    this.ripple(x, z, 0.3 * power + 0.12, 1, 2.2);
+    setTimeout(() => this.ripple(x, z, 0.22 * power + 0.09, 0.6, 1.8), 180);
     const n = Math.floor(30 + 50 * power);
     const rnd = this.rnd;
     for (let k = 0, i = 0; k < n && i < this.alive.length; i++) {
       if (this.alive[i] > 0) continue;
-      const a = rnd() * Math.PI * 2, sp = (0.3 + rnd() * 1.2) * power;
+      const a = rnd() * Math.PI * 2, sp = (0.1 + rnd() * 0.42) * power;
       this.drops[i * 3] = x + Math.cos(a) * 0.05;
       this.drops[i * 3 + 1] = WATER_Y + 0.02;
       this.drops[i * 3 + 2] = z + Math.sin(a) * 0.05;
       this.vel[i * 3] = Math.cos(a) * sp;
-      this.vel[i * 3 + 1] = (1.2 + rnd() * 2.2) * power;
+      this.vel[i * 3 + 1] = (0.42 + rnd() * 0.77) * power;
       this.vel[i * 3 + 2] = Math.sin(a) * sp;
       this.alive[i] = 1;
       k++;

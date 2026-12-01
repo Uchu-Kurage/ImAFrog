@@ -180,11 +180,11 @@ export function createPlants(scene, colliders, { low = false } = {}) {
   let tries = 0;
   const target = low ? 45 : 80;
   while (spots.length < target && tries++ < 20000) {
-    const a = rnd() * Math.PI * 2, rr = 15 + rnd() * 18;
+    const a = rnd() * Math.PI * 2, rr = 8 + rnd() * 9;
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     const pd = pondDistance(x, z), h = heightAt(x, z);
     if (pd < 19 || pd > 28 || h < -0.25) continue;
-    if (Math.hypot(x, z - 25.5) < 1.2) continue;
+    if (Math.hypot(x, z - 13) < 0.8) continue;
     if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 1.1)) continue;
     spots.push({ x, z, s: 0.7 + rnd() * 0.7 });
   }
@@ -239,7 +239,7 @@ function createMoss(scene, colliders, rnd, low) {
   const count = low ? 22 : 40;
   let placed = 0, tries = 0;
   while (placed < count && tries++ < 5000) {
-    const a = rnd() * Math.PI * 2, rr = 16 + rnd() * 16;
+    const a = rnd() * Math.PI * 2, rr = 8 + rnd() * 9;
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     const pd = pondDistance(x, z), h = heightAt(x, z);
     if (pd < 20 || pd > 30 || h < -0.15) continue;

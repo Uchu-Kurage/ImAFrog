@@ -44,11 +44,11 @@ export class Flies {
   place(f) {
     const rnd = this.rnd;
     for (let tries = 0; tries < 200; tries++) {
-      const a = rnd() * Math.PI * 2, r = 4 + rnd() * 32;
+      const a = rnd() * Math.PI * 2, r = 2 + rnd() * 16;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const pd = pondDistance(x, z);
       const h = heightAt(x, z);
-      const ok = (pd > 17 && pd < 30) || (h < WATER_Y - 0.2 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5;
+      const ok = (pd > 8.5 && pd < 16) || (h < WATER_Y - 0.2 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5;
       if (!ok) continue;
       f.anchor.set(x, Math.max(h, WATER_Y) + 0.12 + rnd() * 0.45, z);
       f.pos.copy(f.anchor);

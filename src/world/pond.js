@@ -9,7 +9,7 @@ import { heightAt, pondDistance, stampGrass, grassDensityAt, WATER_Y } from './t
 
 // 反射＋屈折で水底が透けて見える池の水面
 export function createWater(scene, normals, res = 768) {
-  const water = new Water(new THREE.PlaneGeometry(90, 90), {
+  const water = new Water(new THREE.PlaneGeometry(40, 40), {
     color: 0xa8a689,
     scale: 60,
     flowDirection: new THREE.Vector2(0.6, 0.25),
@@ -25,7 +25,7 @@ export function createWater(scene, normals, res = 768) {
   scene.add(water);
 
   // 太陽の照り返し（さざ波に揺れるきらめきと光の道）
-  const glitter = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  const glitter = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uN0: { value: normals[0] }, uN1: { value: normals[1] }, uTime: globalUniforms.uTime, uSun: globalUniforms.uSunDir },
     vertexShader: `
@@ -65,8 +65,8 @@ export function createPondLife(scene, colliders, padTex, bark) {
   const pads = [];
   let tries = 0;
   while (pads.length < 70 && tries++ < 6000) {
-    const x = (rnd() - 0.5) * 44, z = (rnd() - 0.5) * 40;
-    if (heightAt(x, z) > -0.3 || pondDistance(x, z) > 20) continue;
+    const x = (rnd() - 0.5) * 22, z = (rnd() - 0.5) * 20;
+    if (heightAt(x, z) > -0.3 || pondDistance(x, z) > 11) continue;
     const r = 0.22 + rnd() * 0.33;
     if (pads.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + 0.05)) continue;
     pads.push({ x, z, r });
@@ -147,7 +147,7 @@ function createReeds(scene, rnd) {
   const spots = [];
   let tries = 0;
   while (spots.length < 520 && tries++ < 40000) {
-    const a = rnd() * Math.PI * 2, rr = 14 + rnd() * 16;
+    const a = rnd() * Math.PI * 2, rr = 8 + rnd() * 9;
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr * 0.9;
     const h = heightAt(x, z);
     if (h < -0.45 || h > 0.3) continue;
@@ -184,8 +184,8 @@ function createReeds(scene, rnd) {
 function createLog(scene, colliders, rnd, bark) {
   // 岸から池に倒れこんだ丸太
   const a = 2.5;
-  const p0 = new THREE.Vector3(Math.cos(a) * 30, 0, Math.sin(a) * 30 / 1.15);
-  const p1 = new THREE.Vector3(Math.cos(a) * 15, 0, Math.sin(a) * 15 / 1.15);
+  const p0 = new THREE.Vector3(Math.cos(a) * 15, 0, Math.sin(a) * 15 / 1.15);
+  const p1 = new THREE.Vector3(Math.cos(a) * 8, 0, Math.sin(a) * 8 / 1.15);
   p0.y = heightAt(p0.x, p0.z) + 0.25;
   p1.y = WATER_Y - 0.15;
   const L = p0.distanceTo(p1);
@@ -221,7 +221,7 @@ function createFlowers(scene, rnd) {
   const col = new THREE.Color();
   let n = 0, tries = 0;
   while (n < count && tries++ < count * 20) {
-    const a = rnd() * Math.PI * 2, r = 18 + rnd() * 17;
+    const a = rnd() * Math.PI * 2, r = 9 + rnd() * 9;
     const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
     const hue = pal[Math.floor(rnd() * pal.length)];
     const cluster = 4 + Math.floor(rnd() * 12);

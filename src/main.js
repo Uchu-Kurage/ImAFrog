@@ -85,7 +85,7 @@ async function init() {
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.4);
   sun.castShadow = true;
-  const SH = 28;
+  const SH = 15;
   sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 160 });
   sun.shadow.bias = -0.0002;
@@ -130,6 +130,7 @@ async function init() {
   await progress(0.94, 'カエルを起こしています…');
   const input = new Input(renderer.domElement);
   const frogModel = new FrogModel();
+  frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
   const flies = new Flies(scene, { count: LOW ? 28 : 44 });
@@ -148,13 +149,13 @@ async function init() {
       setTimeout(() => el.classList.remove('pop'), 250);
     }
   };
-  frog.respawn(0, 25.5, new THREE.Vector3(0, 0, -1));
+  frog.respawn(0, 13, new THREE.Vector3(0, 0, -1));
   const rig = new CameraRig(camera, collider);
   rig.snap(frog.pos);
 
   // 接地影（小さなカエルを地面になじませる）
   const blob = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.34, 0.34),
+    new THREE.PlaneGeometry(0.055, 0.055),
     new THREE.MeshBasicMaterial({ map: makeBlobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
   );
   scene.add(blob);
@@ -301,13 +302,13 @@ async function init() {
 
     // 接地影
     down.copy(frog.up).negate();
-    const hit = collider.raycast(frog.pos, down, 3);
+    const hit = collider.raycast(frog.pos, down, 0.8);
     if (hit) {
       blob.visible = true;
-      blob.position.copy(hit.point).addScaledVector(hit.normal, 0.004);
+      blob.position.copy(hit.point).addScaledVector(hit.normal, 0.001);
       blob.quaternion.copy(blobQ.setFromUnitVectors(Z, hit.normal));
       const h = hit.distance - frog.radius;
-      blob.material.opacity = THREE.MathUtils.clamp(1 - h / 1.5, 0, 1);
+      blob.material.opacity = THREE.MathUtils.clamp(1 - h / 0.25, 0, 1);
       blob.scale.setScalar(1 + h * 0.5);
     } else blob.visible = false;
 

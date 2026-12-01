@@ -381,7 +381,7 @@ export class FrogModel {
   updateFeet(dt, a, grounded, swimming) {
     const root = this.root;
     const speed = Math.hypot(this._vl.x, this._vl.z);
-    const dur = Math.max(0.085, 0.16 - speed * 0.07);
+    const dur = Math.max(0.07, 0.13 - speed * 0.08);
     const anyStepping = (pair) => this.feet.some((f) => f.pair === pair && f.stepping);
     const desired = new THREE.Vector3();
 
