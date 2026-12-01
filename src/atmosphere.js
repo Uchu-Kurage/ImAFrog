@@ -50,7 +50,7 @@ const quadVert = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(po
 
 // 空が見えている所だけを光源として、太陽に向かって放射状にぼかす
 export class GodRaysPass extends Pass {
-  constructor(camera, sunDir, { scale = 0.5, samples = 56 } = {}) {
+  constructor(camera, sunDir, { scale = 0.5, samples = 40 } = {}) {
     super();
     this.camera = camera;
     this.sunDir = sunDir;
@@ -60,46 +60,55 @@ export class GodRaysPass extends Pass {
     this.rtMask = new THREE.WebGLRenderTarget(1, 1, opts);
     this.rtBlur = new THREE.WebGLRenderTarget(1, 1, opts);
     this.sunUv = new THREE.Vector2();
-    this.common = { uSun: { value: this.sunUv }, uAspect: { value: 1 } };
+    this.common = { uSun: { value: this.sunUv }, uAspect: { value: 1 }, uTexel: { value: new THREE.Vector2() } };
 
+    // 光源マスク：元解像度の 4x4 点を平均して、木の縁をなめらかに（階段状にならない）
     this.maskQuad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: { ...this.common, tColor: { value: null }, tDepth: { value: null } },
       vertexShader: quadVert,
       fragmentShader: `
-        uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 uSun; uniform float uAspect;
+        uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 uSun; uniform float uAspect; uniform vec2 uTexel;
         varying vec2 vUv;
         void main() {
-          float d = texture2D(tDepth, vUv).x;
-          float sky = step(0.99999, d);
-          vec3 c = min(texture2D(tColor, vUv).rgb, vec3(6.0));
+          vec3 acc = vec3(0.0);
+          for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+            vec2 uv = vUv + (vec2(float(i), float(j)) - 1.5) * uTexel * 0.5;
+            float sky = smoothstep(0.9999, 0.99999, texture2D(tDepth, uv).x);
+            vec3 c = min(texture2D(tColor, uv).rgb, vec3(3.0));
+            float lum = dot(c, vec3(0.3, 0.55, 0.15));
+            acc += c * sky * smoothstep(0.9, 2.4, lum);
+          }
           vec2 o = vUv - uSun; o.x *= uAspect;
-          float fall = smoothstep(0.75, 0.0, length(o));
-          float lum = dot(c, vec3(0.3, 0.55, 0.15));
-          gl_FragColor = vec4(c * sky * fall * smoothstep(0.4, 2.0, lum), 1.0);
+          float fall = exp(-dot(o, o) * 9.0);
+          gl_FragColor = vec4(acc / 16.0 * fall, 1.0);
         }`,
     }));
 
+    // 太陽へ向かう放射状のぼかし。サンプルの起点を画素ごとにずらしてムラを消す（2回かけてなめらかに）
     this.blurQuad = new FullScreenQuad(new THREE.ShaderMaterial({
-      uniforms: { ...this.common, tMask: { value: null } },
+      uniforms: { ...this.common, tMask: { value: null }, uLen: { value: 0.6 } },
       vertexShader: quadVert,
       fragmentShader: `
-        uniform sampler2D tMask; uniform vec2 uSun;
+        uniform sampler2D tMask; uniform vec2 uSun; uniform float uLen;
         varying vec2 vUv;
         const int N = ${samples};
+        float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
         void main() {
-          vec2 delta = (vUv - uSun) * (0.92 / float(N));
-          vec2 c = vUv;
-          float decay = 1.0;
+          vec2 delta = (vUv - uSun) * (uLen / float(N));
+          vec2 c = vUv - delta * ign(gl_FragCoord.xy);
+          float decay = 1.0, wsum = 0.0;
           vec3 sum = vec3(0.0);
           for (int i = 0; i < N; i++) {
             sum += texture2D(tMask, c).rgb * decay;
-            decay *= 0.965;
+            wsum += decay;
+            decay *= 0.945;
             c -= delta;
           }
-          gl_FragColor = vec4(sum / float(N) * 3.2, 1.0);
+          gl_FragColor = vec4(sum / wsum, 1.0);
         }`,
     }));
 
+    // 合成：光が重なっても白く飛ばないよう、やわらかく頭打ちにする
     this.compQuad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: { tColor: { value: null }, tRays: { value: null }, uIntensity: { value: 1 } },
       vertexShader: quadVert,
@@ -108,7 +117,9 @@ export class GodRaysPass extends Pass {
         varying vec2 vUv;
         void main() {
           vec4 c = texture2D(tColor, vUv);
-          c.rgb += texture2D(tRays, vUv).rgb * vec3(1.0, 0.82, 0.58) * uIntensity;
+          vec3 r = texture2D(tRays, vUv).rgb * uIntensity * 1.6;
+          r = 1.0 - exp(-r);
+          c.rgb += r * vec3(1.0, 0.86, 0.66) * 0.4;
           gl_FragColor = c;
         }`,
     }));
@@ -119,6 +130,7 @@ export class GodRaysPass extends Pass {
     this.rtMask.setSize(sw, sh);
     this.rtBlur.setSize(sw, sh);
     this.common.uAspect.value = w / h;
+    this.common.uTexel.value.set(1 / sw, 1 / sh);
   }
 
   render(renderer, writeBuffer, readBuffer) {
@@ -129,18 +141,22 @@ export class GodRaysPass extends Pass {
     const fwd = cam.getWorldDirection(new THREE.Vector3());
     const facing = THREE.MathUtils.smoothstep(fwd.dot(this.sunDir), -0.1, 0.55);
 
-    if (facing > 0.001) {
+    if (facing > 0.001 && this.intensity > 0) {
       this.maskQuad.material.uniforms.tColor.value = readBuffer.texture;
       this.maskQuad.material.uniforms.tDepth.value = readBuffer.depthTexture;
       renderer.setRenderTarget(this.rtMask);
       this.maskQuad.render(renderer);
-      this.blurQuad.material.uniforms.tMask.value = this.rtMask.texture;
+      const bu = this.blurQuad.material.uniforms;
+      bu.tMask.value = this.rtMask.texture; bu.uLen.value = 0.45;
       renderer.setRenderTarget(this.rtBlur);
+      this.blurQuad.render(renderer);
+      bu.tMask.value = this.rtBlur.texture; bu.uLen.value = 0.12;
+      renderer.setRenderTarget(this.rtMask);
       this.blurQuad.render(renderer);
     }
     const cu = this.compQuad.material.uniforms;
     cu.tColor.value = readBuffer.texture;
-    cu.tRays.value = this.rtBlur.texture;
+    cu.tRays.value = this.rtMask.texture;
     cu.uIntensity.value = this.intensity * facing;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.compQuad.render(renderer);

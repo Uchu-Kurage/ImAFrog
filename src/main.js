@@ -231,7 +231,7 @@ async function init() {
   const composer = new EffectComposer(renderer, rt);
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
-  const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
+  const godRays = new GodRaysPass(camera, SUN_DIR, { scale: 0.5, samples: LOW ? 28 : 40 });
   godRays.intensity = MAP === 'meadow' ? 0 : 1.4;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
