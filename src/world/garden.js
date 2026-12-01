@@ -6,7 +6,7 @@ import { mulberry32 } from '../noise.js';
 import { patchMaterial, triplanarPatch, windPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { rockGeometry } from './rocks.js';
-import { heightAt, pondDistance, stampGrass, WATER_Y } from './terrain.js';
+import { heightAt, pondDistance, stampGrass, gravelFactor, WATER_Y } from './terrain.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -18,10 +18,10 @@ export function createMossyRocks(scene, colliders, rockDetail) {
   });
   patchMaterial(mat, 'mossrock-tri', triplanarPatch({ map: rockDetail.map, normal: rockDetail.normal, scale: 3.0, strength: 0.7, colorAmount: 0.6 }));
   const rocks = [];
-  const place = (x, z, w, h, d, sink) => {
+  const place = (x, z, w, h, d, sink, moss) => {
     const g0 = Math.min(heightAt(x - w * 0.4, z), heightAt(x + w * 0.4, z), heightAt(x, z - d * 0.4), heightAt(x, z + d * 0.4));
     const baseY = g0 - sink;
-    const mesh = new THREE.Mesh(rockGeometry(rnd, 5, w, h, d, baseY, { moss: 1, mossScale: 6 }), mat);
+    const mesh = new THREE.Mesh(rockGeometry(rnd, 5, w, h, d, baseY, { moss, mossScale: 6 }), mat);
     mesh.position.set(x, baseY, z);
     mesh.rotation.y = rnd() * 6.28;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -30,10 +30,67 @@ export function createMossyRocks(scene, colliders, rockDetail) {
     stampGrass(x, z, Math.max(w, d) * 0.6, 0.2);
     rocks.push({ x, z, r: Math.max(w, d) * 0.5, mesh });
   };
-  place(0.3, 2.75, 0.8, 0.46, 0.62, 0.08); // スタート地点
-  place(-1.1, 2.15, 0.34, 0.2, 0.28, 0.05);
-  place(1.9, 1.2, 0.28, 0.16, 0.3, 0.06);
+
+  // 池の縁をぐるりと囲む岩（水に入れるよう、ところどころ隙間を空ける）
+  const ringAt = (a) => {
+    // 角度 a の方向で、池の縁（pondDistance ≈ 2.05）になる半径を探す
+    let r = 1.2;
+    while (r < 4 && pondDistance(Math.cos(a) * r, Math.sin(a) * r) < 2.05) r += 0.02;
+    return r;
+  };
+  let a = 0;
+  while (a < Math.PI * 2 - 0.05) {
+    const w = 0.22 + rnd() * 0.4;
+    const r = ringAt(a);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const north = Math.abs(a - Math.PI * 1.5) < 0.32;   // 小道の入り口
+    const south = Math.abs(a - Math.PI * 0.5) < 0.22;   // スタート側の水辺
+    const gap = rnd() < 0.18;
+    if (!north && !south && !gap) {
+      place(ca * r, sa * r, w, 0.12 + rnd() * 0.26, w * (0.7 + rnd() * 0.5), 0.07, 0.35 + rnd() * 0.5);
+      // ところどころ一段低い岩を外側に添える
+      if (rnd() < 0.35) {
+        const w2 = 0.14 + rnd() * 0.18, r2 = r + w * 0.45 + w2 * 0.4;
+        place(ca * r2 + (rnd() - 0.5) * 0.1, sa * r2, w2, 0.08 + rnd() * 0.12, w2, 0.04, 0.6 + rnd() * 0.4);
+      }
+    }
+    a += (w + 0.04) / r;
+  }
+  // 苔むした大きめの岩（池のそばに2つ）
+  place(-2.6, 1.7, 0.7, 0.4, 0.55, 0.08, 1);
+  place(2.7, -0.9, 0.6, 0.34, 0.5, 0.08, 1);
   return rocks;
+}
+
+// 池の縁の砂利：細かな小石を敷きつめる
+export function createGravel(scene, { low = false } = {}) {
+  const rnd = mulberry32(47);
+  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
+  const count = low ? 2500 : 6000;
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  const pal = [0x9a958a, 0x7f786c, 0xb0a890, 0x6e675c, 0x8b8070, 0xa49c8c, 0x5f5a52];
+  const col = new THREE.Color();
+  let n = 0;
+  for (let tries = 0; n < count && tries < count * 20; tries++) {
+    const x = (rnd() - 0.5) * 7, z = (rnd() - 0.5) * 7;
+    const gv = gravelFactor(x, z);
+    if (gv < 0.4 || rnd() > gv) continue;
+    const s = 0.005 + Math.pow(rnd(), 2.4) * 0.022;
+    e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
+    q.setFromEuler(e);
+    sc.set(s * (0.9 + rnd() * 0.5), s * (0.45 + rnd() * 0.3), s * (0.8 + rnd() * 0.4));
+    p.set(x, heightAt(x, z) - s * 0.15, z);
+    mesh.setMatrixAt(n, m.compose(p, q, sc));
+    mesh.setColorAt(n, col.setHex(pal[Math.floor(rnd() * pal.length)]));
+    n++;
+  }
+  mesh.count = n;
+  mesh.receiveShadow = true;
+  mesh.castShadow = !low;
+  scene.add(mesh);
+  return mesh;
 }
 
 // 岩のてっぺん（スタート位置）
@@ -324,10 +381,12 @@ function pothosLeafGeometry() {
   return g;
 }
 
-export function createPothos(scene, trunks, { low = false } = {}) {
+// clump を渡すと、地面に大きな葉を広げたポトスの株をつくり、スタート用の葉の上の位置を返す
+export function createPothos(scene, trunks, { low = false, colliders = [], clump = null } = {}) {
   const rnd = mulberry32(919);
-  const leafMat = new THREE.MeshPhysicalMaterial({ map: pothosTexture(), side: THREE.DoubleSide, roughness: 0.35, clearcoat: 0.5, clearcoatRoughness: 0.3 });
-  patchMaterial(leafMat, 'pothos', windPatch({ strength: 0.004, heightExpr: 'uv.y', sss: 0.9 }));
+  // 浅い角度から見ると空を映して白く飛ぶので、反射はごく弱く
+  const leafMat = new THREE.MeshPhysicalMaterial({ map: pothosTexture(), color: 0xc4ceb8, side: THREE.DoubleSide, roughness: 0.55, specularIntensity: 0.25, envMapIntensity: 0.35 });
+  patchMaterial(leafMat, 'pothos', windPatch({ strength: 0.004, heightExpr: 'uv.y', sss: 0.2 }));
   const stemMat = new THREE.MeshStandardMaterial({ color: 0x6d8f3a, roughness: 0.6 });
   const leafGeo = pothosLeafGeometry();
   const mats = [];
@@ -411,6 +470,69 @@ export function createPothos(scene, trunks, { low = false } = {}) {
     }
   }
 
+  // 地面に大きな葉を広げた株（葉の上に乗れる）。いちばん大きな葉がスタート地点
+  let start = null;
+  if (clump) {
+    const cx = clump.x, cz = clump.z, gy = heightAt(cx, cz);
+    const hub = new THREE.Vector3(cx, gy + 0.004, cz);
+    const leafSpecs = [
+      { a: clump.face, size: 0.34, lift: 0.055, droop: 0.0, start: true },
+      { a: clump.face + 1.1, size: 0.26, lift: 0.07, droop: -0.18 },
+      { a: clump.face - 1.2, size: 0.28, lift: 0.06, droop: -0.14 },
+      { a: clump.face + 2.3, size: 0.22, lift: 0.09, droop: -0.22 },
+      { a: clump.face - 2.4, size: 0.24, lift: 0.08, droop: -0.2 },
+      { a: clump.face + Math.PI, size: 0.2, lift: 0.12, droop: -0.3 },
+    ];
+    const bigMat = leafMat.clone();
+    bigMat.color.set(0xb4c0a8);
+    patchMaterial(bigMat, 'pothos-big', windPatch({ strength: 0, heightExpr: '0.0', sss: 0.15 }));
+    for (const L of leafSpecs) {
+      const ca = Math.cos(L.a), sa = Math.sin(L.a);
+      const g = pothosLeafGeometry();
+      g.scale(L.size, L.size, L.size);
+      g.rotateX(-Math.PI / 2 + L.droop);
+      g.rotateY(Math.atan2(-ca, -sa));
+      const base = new THREE.Vector3(cx + ca * 0.05, gy + L.lift, cz + sa * 0.05);
+      g.translate(base.x, base.y, base.z);
+      const leaf = new THREE.Mesh(g, bigMat);
+      leaf.castShadow = leaf.receiveShadow = true;
+      scene.add(leaf);
+      colliders.push(leaf);
+      // 葉柄：株の中心から葉の付け根へ弓なりに
+      const mid = hub.clone().lerp(base, 0.5).add(new THREE.Vector3(0, L.lift * 0.6, 0));
+      stems.push(tubeGeometry((t, o) => o.set(
+        (1 - t) ** 2 * hub.x + 2 * (1 - t) * t * mid.x + t * t * base.x,
+        (1 - t) ** 2 * hub.y + 2 * (1 - t) * t * mid.y + t * t * base.y,
+        (1 - t) ** 2 * hub.z + 2 * (1 - t) * t * mid.z + t * t * base.z), () => 0.006, { lenSegs: 10, radSegs: 6 }));
+      if (L.start) {
+        leaf.updateMatrixWorld(true);
+        const c = base.clone().add(new THREE.Vector3(ca, 0, sa).multiplyScalar(L.size * 0.45));
+        const hit = new THREE.Raycaster(c.clone().setY(gy + 1), new THREE.Vector3(0, -1, 0)).intersectObject(leaf)[0];
+        start = { x: c.x, z: c.z, y: hit ? hit.point.y : base.y };
+      }
+    }
+    // 株から地面を這い出すつる
+    for (let v = 0; v < 3; v++) {
+      const a = clump.face + Math.PI + (v - 1) * 0.9;
+      const pts = [];
+      for (let i = 0; i <= 30; i++) {
+        const d = 0.08 + (i / 30) * (0.6 + v * 0.2);
+        const aa = a + Math.sin(i * 0.35 + v) * 0.3;
+        const px = cx + Math.cos(aa) * d, pz = cz + Math.sin(aa) * d;
+        pts.push(new THREE.Vector3(px, heightAt(px, pz) + 0.006, pz));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      stems.push(tubeGeometry((t, o) => o.copy(curve.getPointAt(t)), () => 0.004, { lenSegs: 30, radSegs: 5 }));
+      let side = 1;
+      for (let i = 4; i < pts.length - 1; i += 4) {
+        const dir = new THREE.Vector3().subVectors(pts[i + 1], pts[i - 1]).normalize();
+        addLeaf(pts[i], UP.clone().addScaledVector(dir, -0.2).normalize(), dir, 0.1 + rnd() * 0.05, side);
+        side = -side;
+      }
+    }
+    stampGrass(cx, cz, 0.45, 0.3);
+  }
+
   if (stems.length) {
     const stemMesh = new THREE.Mesh(mergeGeometries(stems), stemMat);
     stemMesh.castShadow = true;
@@ -420,11 +542,11 @@ export function createPothos(scene, trunks, { low = false } = {}) {
   const col = new THREE.Color();
   mats.forEach((mm, i) => {
     leaves.setMatrixAt(i, mm);
-    leaves.setColorAt(i, col.setHSL(0.27 + rnd() * 0.04, 0.35, 0.75 + rnd() * 0.25));
+    leaves.setColorAt(i, col.setHSL(0.27 + rnd() * 0.04, 0.3, 0.6 + rnd() * 0.25));
   });
   leaves.castShadow = true;
   leaves.receiveShadow = true;
   leaves.computeBoundingSphere();
   scene.add(leaves);
-  return { leaves: mats.length };
+  return { leaves: mats.length, start };
 }

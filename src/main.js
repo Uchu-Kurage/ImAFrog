@@ -9,10 +9,10 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
 import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makeBlobTexture } from './textures.js';
-import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap } from './world/terrain.js';
+import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees } from './world/trees.js';
-import { createMossyRocks, rockTop, createLotus, createPothos } from './world/garden.js';
+import { createMossyRocks, createGravel, createLotus, createPothos } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
@@ -161,27 +161,28 @@ async function init() {
   }
 
   let plants = { drips: [] };
-  let startRock = null;
+  let startLeaf = null;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
     await progress(0.42, '苔むした岩を置いています…');
     const rocks = createMossyRocks(scene, colliders, rockDetail);
-    startRock = rocks[0];
+    createGravel(scene, { low: LOW });
 
     await progress(0.55, '木を育てています…');
     const treeTrunks = createTrees(scene, colliders, {
       bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
-      spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 1.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
+      spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
       forestR: [9, 22], trunkScale: 0.5,
     });
-    createPothos(scene, treeTrunks, { low: LOW });
+    const pothos = createPothos(scene, treeTrunks, { low: LOW, colliders, clump: { x: 0.25, z: 3.35, face: -Math.PI / 2 } });
+    startLeaf = pothos.start;
 
     await progress(0.66, '池をつくっています…');
     createWater(scene, waterNormals, LOW ? 384 : 768, { size: 9, scale: 22 });
     const lotus = createLotus(scene, colliders, { low: LOW });
     plants = { drips: lotus.drips };
-    minimap = createMinimap(document.getElementById('minimap'), { range: 7, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
+    minimap = createMinimap(document.getElementById('minimap'), { range: 8, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
   } else {
     await progress(0.5, '草原をひろげています…');
     const meadow = createMeadow(scene, colliders, { low: LOW });
@@ -220,7 +221,7 @@ async function init() {
       setTimeout(() => el.classList.remove('pop'), 250);
     }
   };
-  if (MAP === 'pond') frog.respawn(startRock.x, startRock.z, new THREE.Vector3(0, 0, -1), rockTop(startRock) + 0.03);
+  if (MAP === 'pond') frog.respawn(startLeaf.x, startLeaf.z, new THREE.Vector3(0, 0, -1), startLeaf.y + 0.03);
   else frog.respawn(0, 88, new THREE.Vector3(0, 0, -1));
   const rig = new CameraRig(camera, collider);
   rig.snap(frog.pos);
@@ -343,7 +344,7 @@ async function init() {
     frogModel.update(dt, frog.anim);
     minimap.update(frog.pos, frog.fwd, flies.flies);
     if (!leaving) {
-      if (MAP === 'pond' && frog.pos.z < -25 && Math.abs(frog.pos.x) < 4.5) { leaving = true; goMap('?map=meadow'); }
+      if (MAP === 'pond' && frog.pos.z < -15.5 && pathFactor(frog.pos.x, frog.pos.z) > 0.3) { leaving = true; goMap('?map=meadow'); }
       else if (MAP === 'meadow' && frog.pos.z > 93) { leaving = true; goMap('./'); }
     }
     rig.update(dt, frog.pos, frog.up);

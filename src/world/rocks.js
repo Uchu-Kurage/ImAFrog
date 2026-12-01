@@ -57,7 +57,7 @@ export function rockGeometry(rnd, detail, w, h, d, baseY, { moss: mossAmt = 0, m
     c.lerp(cDark, smoothstep(0.35, 0, y / h) * 0.35);
     const mn = noise(x * mossScale, y * mossScale + 5, z * mossScale);
     const moss = mossAmt > 0
-      ? Math.min(1, smoothstep(-0.35, 0.35, ny) * smoothstep(-0.55, 0.05, mn) + smoothstep(0.5, 0.8, ny) * 0.6)
+      ? Math.min(1, smoothstep(-0.35, 0.35, ny) * smoothstep(-0.55, 0.05, mn) + smoothstep(0.5, 0.8, ny) * 0.6) * mossAmt
       : smoothstep(0.45, 0.85, ny) * smoothstep(-0.2, 0.3, mn);
     c.lerp(cMoss, moss * 0.9);
     c.lerp(cMoss2, moss * n1 * 0.4);

@@ -130,7 +130,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   scene.add(leaves);
 
   if (mushrooms) createMushrooms(scene, colliders, trunks, rnd);
-  createForest(scene, rnd, forestR, !fixedSpots);
+  createForest(scene, rnd, forestR, fixedSpots ? 2.2 : true);
   return trunks;
 }
 
@@ -204,7 +204,8 @@ function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true) {
     const a = rnd() * Math.PI * 2;
     const r = r0 + Math.pow(rnd(), 0.7) * (r1 - r0);
     let x = Math.cos(a) * r; const z = Math.sin(a) * r;
-    if (exitGap && Math.abs(x) < 5.5 && z < -8) x += x < 0 ? -7 : 7; // 北の出口通路を空ける
+    const gw = typeof exitGap === 'number' ? exitGap : 5.5;
+    if (exitGap && Math.abs(x) < gw && z < -gw * 1.4) x += x < 0 ? -gw * 1.3 : gw * 1.3; // 北の出口通路を空ける
     const h = heightAt(x, z);
     const H = 15 + rnd() * 11;
     q.identity();

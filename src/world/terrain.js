@@ -29,7 +29,22 @@ export function setActiveMap(m) {
 export function getActiveMap() { return activeMap; }
 export function clampRadius(x, z) {
   if (activeMap === 'meadow') return 115;
-  return 6;
+  // 北の小道（草原へ続く）だけ先まで行ける
+  return pathFactor(x, z) > 0.5 && z < 0 ? 17 : 6;
+}
+
+// 池の北から土手を抜けて草原へ向かう小道（0..1）
+export function pathFactor(x, z) {
+  if (activeMap === 'meadow' || z > -1.5) return 0;
+  const cx = Math.sin(z * 0.35) * 0.35; // ゆるく蛇行
+  return smoothstep(-1.5, -2.6, z) * (1 - smoothstep(0.45, 0.85, Math.abs(x - cx)));
+}
+
+// 池の縁の砂利の帯（0..1）
+export function gravelFactor(x, z) {
+  if (activeMap === 'meadow') return 0;
+  const pd = pondDistance(x, z);
+  return smoothstep(1.3, 1.75, pd) * (1 - smoothstep(2.55, 2.85, pd + nFine(x * 3, z * 3) * 0.12));
 }
 
 export function pondDistance(x, z) {
@@ -46,6 +61,12 @@ function pondHeightAt(x, z) {
   h = h * (1 - t) + (-0.45 + nFine(x * 0.8, z * 0.8) * 0.05) * t;
   const rim = smoothstep(5.8, 14, r);
   h += rim * rim * 3.0 * (0.7 + 0.5 * (fbm2(nRim, x * 0.12, z * 0.12, 3) * 0.5 + 0.5));
+  // 小道：土手を切り通して、ゆるやかに上っていく
+  const pf = pathFactor(x, z);
+  if (pf > 0) {
+    const pathH = 0.12 + smoothstep(-3, -17, z) * 0.9 + nFine(x * 2, z * 2) * 0.01;
+    h = h * (1 - pf) + pathH * pf;
+  }
   return h;
 }
 
@@ -75,6 +96,9 @@ const UV_SCALE = 1 / 2.5; // 地面ディテールの繰り返し（ワールド
 const cLush = new THREE.Color(0x34501f), cGrass = new THREE.Color(0x4c6a28), cDry = new THREE.Color(0x7d7a40);
 const cDirt = new THREE.Color(0x6b5639), cMud = new THREE.Color(0x372f22), cRock = new THREE.Color(0x77746a);
 const cForest = new THREE.Color(0x34442a);
+const cGravel = new THREE.Color(0x9a9282), cGravelD = new THREE.Color(0x5a5348), cGravelW = new THREE.Color(0x7a6a52);
+const cPath = new THREE.Color(0x6a5a42);
+const _g = new THREE.Color();
 
 function groundColor(x, z, h, ny, c) {
   const r = Math.hypot(x, z);
@@ -91,6 +115,16 @@ function groundColor(x, z, h, ny, c) {
   c.lerp(cMud, smoothstep(0.0, -0.12, h));
   c.lerp(cForest, smoothstep(5, 8, r) * 0.7);
   c.lerp(cMud, smoothstep(0.75, 0.5, ny) * 0.5); // 急な土手は湿った土と落ち葉の色
+  // 池の縁の砂利（細かい粒で明暗がまだらに）
+  const gv = gravelFactor(x, z);
+  if (gv > 0) {
+    const n = nFine(x * 38, z * 38) * 0.5 + 0.5, n2 = nCol(x * 11, z * 11) * 0.5 + 0.5;
+    _g.copy(cGravelD).lerp(cGravel, n).lerp(cGravelW, n2 * 0.35);
+    c.lerp(_g, gv);
+  }
+  // 小道：踏み固められた土に小石まじり
+  const pf = pathFactor(x, z);
+  if (pf > 0) c.lerp(_g.copy(cPath).lerp(cGravel, smoothstep(0.55, 0.9, nFine(x * 30, z * 30) * 0.5 + 0.5) * 0.6), pf * 0.9);
   return c;
 }
 
@@ -148,6 +182,7 @@ export function createTerrain(detail, { innerSeg = 512 } = {}) {
     let d = (meadow ? smoothstep(0.1, 0.4, h) : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * (meadow ? 0.07 : 0.6), z * (meadow ? 0.07 : 0.6), 2));
     d *= meadow ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(6, 9, r);
+    if (!meadow) d = Math.max(d, 0) * (1 - gravelFactor(x, z)) * (1 - 0.85 * pathFactor(x, z));
     grassData[i * 4] = h;
     grassData[i * 4 + 1] = d;
     grassData[i * 4 + 2] = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));
