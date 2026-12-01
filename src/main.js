@@ -12,7 +12,7 @@ import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafT
 import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees } from './world/trees.js';
-import { loadPondPhotos, loadLeafCluster } from './photoTextures.js';
+import { loadPondPhotos, loadLeafCluster, loadPlants } from './photoTextures.js';
 import { createMossyRocks, createGravel, createLotus, createPothos, createCanopy } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
@@ -186,6 +186,7 @@ async function init() {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
     await progress(0.42, '苔むした岩を置いています…');
     const scannedRocks = (await new GLTFLoader().loadAsync('./models/rocks.glb')).scene;
+    const plantAssets = await loadPlants(new GLTFLoader());
     const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock, scannedRocks);
     createGravel(scene, { low: LOW });
 
@@ -193,15 +194,15 @@ async function init() {
     const treeTrunks = createTrees(scene, colliders, {
       bark: { ...bark, photo: photos.bark }, leafTex: makeLeafTexture(), photoLeaves: await loadLeafCluster(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
       spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
-      forestR: [9, 22], trunkScale: 0.5,
+      forestR: [9, 22], trunkScale: 0.5, plants: plantAssets,
     });
     createCanopy(scene, { leafMat: treeTrunks.leafMat, leafDepth: treeTrunks.leafDepth, sunDir: SUN_DIR, low: LOW });
-    const pothos = createPothos(scene, treeTrunks, { low: LOW, colliders, clump: { x: 0.25, z: 3.35, face: -Math.PI / 2 } });
+    const pothos = createPothos(scene, treeTrunks, { low: LOW, colliders, clump: { x: 0.25, z: 3.35, face: -Math.PI / 2 }, plants: plantAssets });
     startLeaf = pothos.start;
 
     await progress(0.66, '池をつくっています…');
     createWater(scene, waterNormals, LOW ? 384 : 768, { size: 9, scale: 22 });
-    const lotus = createLotus(scene, colliders, { low: LOW });
+    const lotus = createLotus(scene, colliders, { low: LOW, plants: plantAssets });
     plants = { drips: lotus.drips };
     minimap = createMinimap(document.getElementById('minimap'), { range: 8, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
   } else {

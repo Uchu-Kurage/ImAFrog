@@ -62,3 +62,28 @@ export async function loadLeafCluster() {
   color.wrapS = color.wrapT = normal.wrapS = normal.wrapT = THREE.ClampToEdgeWrapping;
   return { color, normal };
 }
+
+// Blender で作った蓮・ポトス・キノコ（tools/build_plants.py）
+export async function loadPlants(gltfLoader) {
+  const gltf = await gltfLoader.loadAsync('./models/plants.glb');
+  const geo = {};
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone();
+    g.applyMatrix4(o.matrixWorld);
+    geo[o.name] = g;
+  });
+  const tex = async (name, srgb) => {
+    const t = setup(new THREE.Texture(await loadImage(`./textures/plants/${name}`)), srgb);
+    t.flipY = false; // glTF の UV に合わせる
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.needsUpdate = true;
+    return t;
+  };
+  const [leafC, leafN, petalC, pothC, pothN] = await Promise.all([
+    tex('lotus_leaf_color.jpg', true), tex('lotus_leaf_normal.jpg', false), tex('lotus_petal_color.jpg', true),
+    tex('pothos_color.png', true), tex('pothos_normal.jpg', false),
+  ]);
+  return { geo, tex: { leafC, leafN, petalC, pothC, pothN } };
+}

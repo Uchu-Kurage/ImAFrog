@@ -216,12 +216,17 @@ function petalGeometry(len, wid) {
   return g;
 }
 
-export function createLotus(scene, colliders, { low = false } = {}) {
+export function createLotus(scene, colliders, { low = false, plants = null } = {}) {
   const rnd = mulberry32(808);
   const tex = lotusLeafTexture();
   const leafMat = new THREE.MeshPhysicalMaterial({
     map: tex, side: THREE.DoubleSide, roughness: 0.55, sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xc8e0d0),
   });
+  if (plants) {
+    leafMat.map = plants.tex.leafC;
+    leafMat.normalMap = plants.tex.leafN;
+    leafMat.normalScale = new THREE.Vector2(0.8, 0.8);
+  }
   patchMaterial(leafMat, 'lotusleaf', windPatch({ strength: 0, heightExpr: '0.0', sss: 1.1 }));
   const stalkMat = new THREE.MeshStandardMaterial({ color: 0x6f8f3c, roughness: 0.6 });
   const pads = [];
@@ -241,7 +246,8 @@ export function createLotus(scene, colliders, { low = false } = {}) {
   }
   const collCyl = new THREE.CylinderGeometry(1, 1, 0.012, 24);
   for (const p of floating) {
-    const leaf = new THREE.Mesh(lotusLeafGeometry(rnd, p.r, 0.05, true), leafMat);
+    const leaf = new THREE.Mesh(plants ? plants.geo.lotus_pad : lotusLeafGeometry(rnd, p.r, 0.05, true), leafMat);
+    if (plants) leaf.scale.setScalar(p.r);
     leaf.position.set(p.x, WATER_Y + 0.003, p.z);
     leaf.rotation.y = rnd() * 6.28;
     leaf.receiveShadow = true;
@@ -274,11 +280,12 @@ export function createLotus(scene, colliders, { low = false } = {}) {
     stalk.castShadow = true;
     scene.add(stalk);
     colliders.push(stalk);
-    const leafGeo = lotusLeafGeometry(rnd, p.r, 0.38, false);
+    const leafGeo = plants ? plants.geo.lotus_leaf : lotusLeafGeometry(rnd, p.r, 0.38, false);
     const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.35, rnd() * 6.28, (rnd() - 0.5) * 0.35));
     const leaf = new THREE.Mesh(leafGeo, leafMat);
     leaf.position.copy(top);
     leaf.quaternion.copy(tilt);
+    if (plants) leaf.scale.setScalar(p.r);
     leaf.castShadow = leaf.receiveShadow = true;
     scene.add(leaf);
     colliders.push(leaf);
@@ -300,6 +307,11 @@ export function createLotus(scene, colliders, { low = false } = {}) {
   });
   patchMaterial(petalMat, 'lotuspetal', windPatch({ strength: 0, heightExpr: '0.0', sss: 1.4 }));
   const podMat = new THREE.MeshStandardMaterial({ color: 0xd9c25a, roughness: 0.6 });
+  // Blender 製の花びら（すじ入りの模様）と、花托・おしべ（頂点カラー）
+  const blenderPetalMat = plants ? patchMaterial(new THREE.MeshPhysicalMaterial({
+    map: plants.tex.petalC, roughness: 0.5, sheen: 0.6, sheenColor: new THREE.Color(0xffe0ee), side: THREE.DoubleSide,
+  }), 'lotuspetal-b', windPatch({ strength: 0, heightExpr: '0.0', sss: 1.4 })) : null;
+  const centerMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide });
   const stamenMat = new THREE.MeshStandardMaterial({ color: 0xf2c43a, roughness: 0.7 });
   const flowers = low ? 2 : 3, buds = 2;
   for (let f = 0; f < flowers + buds; f++) {
@@ -320,8 +332,21 @@ export function createLotus(scene, colliders, { low = false } = {}) {
     const head = new THREE.Group();
     head.position.copy(top);
     head.rotation.set((rnd() - 0.5) * 0.3, rnd() * 6.28, (rnd() - 0.5) * 0.3);
-    const parts = [];
     const S = isBud ? 0.09 : 0.12 + rnd() * 0.03;
+    if (plants) {
+      const pm = new THREE.Mesh(isBud ? plants.geo.lotus_bud : plants.geo.lotus_flower, blenderPetalMat);
+      pm.scale.setScalar(S);
+      pm.castShadow = true;
+      head.add(pm);
+      if (!isBud) {
+        const cm = new THREE.Mesh(plants.geo.lotus_center, centerMat);
+        cm.scale.setScalar(S);
+        head.add(cm);
+      }
+      scene.add(head);
+      continue;
+    }
+    const parts = [];
     const layers = isBud ? [[6, 0.12]] : [[6, 0.75], [6, 0.45], [5, 0.2]];
     layers.forEach(([n, open], li) => {
       for (let i = 0; i < n; i++) {
@@ -414,13 +439,22 @@ function pothosLeafGeometry() {
 }
 
 // clump を渡すと、地面に大きな葉を広げたポトスの株をつくり、スタート用の葉の上の位置を返す
-export function createPothos(scene, trunks, { low = false, colliders = [], clump = null } = {}) {
+export function createPothos(scene, trunks, { low = false, colliders = [], clump = null, plants = null } = {}) {
   const rnd = mulberry32(919);
   // 浅い角度から見ると空を映して白く飛ぶので、反射はごく弱く
   const leafMat = new THREE.MeshPhysicalMaterial({ map: pothosTexture(), color: 0xc4ceb8, side: THREE.DoubleSide, roughness: 0.55, specularIntensity: 0.25, envMapIntensity: 0.35 });
   patchMaterial(leafMat, 'pothos', windPatch({ strength: 0.004, heightExpr: 'uv.y', sss: 0.2 }));
   const stemMat = new THREE.MeshStandardMaterial({ color: 0x6d8f3a, roughness: 0.6 });
-  const leafGeo = pothosLeafGeometry();
+  if (plants) {
+    // Blender 製の葉：ハートの輪郭は模様のアルファで切り抜く
+    leafMat.map = plants.tex.pothC;
+    leafMat.alphaTest = 0.5;
+    leafMat.normalMap = plants.tex.pothN;
+    leafMat.normalScale = new THREE.Vector2(0.7, 0.7);
+    leafMat.color.set(0xffffff);
+    leafMat.roughness = 0.42;
+  }
+  const leafGeo = plants ? plants.geo.pothos_leaf : pothosLeafGeometry();
   const mats = [];
   const stems = [];
   const ray = new THREE.Ray();
@@ -516,11 +550,11 @@ export function createPothos(scene, trunks, { low = false, colliders = [], clump
       { a: clump.face + Math.PI, size: 0.2, lift: 0.12, droop: -0.3 },
     ];
     const bigMat = leafMat.clone();
-    bigMat.color.set(0xb4c0a8);
+    bigMat.color.set(plants ? 0xe8ece4 : 0xb4c0a8);
     patchMaterial(bigMat, 'pothos-big', windPatch({ strength: 0, heightExpr: '0.0', sss: 0.15 }));
     for (const L of leafSpecs) {
       const ca = Math.cos(L.a), sa = Math.sin(L.a);
-      const g = pothosLeafGeometry();
+      const g = plants ? plants.geo.pothos_leaf.clone() : pothosLeafGeometry();
       g.scale(L.size, L.size, L.size);
       g.rotateX(-Math.PI / 2 + L.droop);
       g.rotateY(Math.atan2(-ca, -sa));

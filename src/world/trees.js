@@ -7,7 +7,7 @@ import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass } from './terrain.js';
 
 // spots を渡すとその位置に木を立てる（小さな庭池用）。forestR は遠景の森を置く半径の範囲
-export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = null, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1 }) {
+export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = null, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1, plants = null }) {
   const rnd = mulberry32(4242);
   const noise = createNoise3D(rnd);
 
@@ -194,7 +194,7 @@ export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = nul
   leaves.computeBoundingSphere();
   scene.add(leaves);
 
-  if (mushrooms) createMushrooms(scene, colliders, trunks, rnd);
+  if (mushrooms) createMushrooms(scene, colliders, trunks, rnd, plants);
   createForest(scene, rnd, forestR, fixedSpots ? 2.2 : true, leafPhoto ? { leafMat, leafDepth, barkMat, low } : null);
   trunks.leafMat = leafMat;
   trunks.leafDepth = leafDepth;
@@ -202,7 +202,8 @@ export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = nul
 }
 
 // 足場になるキノコ
-function createMushrooms(scene, colliders, trunks, rnd) {
+function createMushrooms(scene, colliders, trunks, rnd, plants = null) {
+  const bMat = plants ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.35, side: THREE.DoubleSide }) : null;
   const capMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });
   const stemMat = new THREE.MeshStandardMaterial({ color: 0xece4cf, roughness: 0.8 });
   const n2 = createNoise2D(rnd);
@@ -214,6 +215,18 @@ function createMushrooms(scene, colliders, trunks, rnd) {
       if (heightAt(x, z) < 0.04) continue;
       const s = 0.6 + rnd() * 0.9;
       const stemH = 0.16 * s, capR = 0.11 * s;
+      if (plants) {
+        // Blender 製：ひだ・つば・根元のふくらみのあるベニテングタケ（高さ約1を縮める）
+        const m = new THREE.Mesh(rnd() < 0.55 ? plants.geo.mushroom_a : plants.geo.mushroom_b, bMat);
+        m.scale.setScalar(0.19 * s);
+        m.position.set(x, heightAt(x, z) - 0.01, z);
+        m.rotation.set((rnd() - 0.5) * 0.2, rnd() * 6, (rnd() - 0.5) * 0.2);
+        m.castShadow = m.receiveShadow = true;
+        scene.add(m);
+        m.updateMatrixWorld(true);
+        colliders.push(m);
+        continue;
+      }
       const g = new THREE.Group();
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(capR * 0.28, capR * 0.36, stemH, 14), stemMat);
       stem.position.y = stemH / 2;

@@ -45,6 +45,8 @@ npm run dev      # http://localhost:5173 を開く
   メタボールで体と手足を一体の皮膚にし、模様を頂点カラーで塗り、ボーンを自動ウェイトで入れて書き出します。
   ゲーム側（`src/frog/model.js`）は、このボーンを足の接地IK・姿勢・表情のプロシージャルアニメーションで動かします。
 
+- `tools/build_plants.py` 蓮・ポトス・キノコのモデルと模様を Blender で生成（`public/models/plants.glb`, `public/textures/plants/`）
+
 カエル以外のテクスチャはすべてコード内で手続き生成しています（画像ファイルなし）。
 
 ## 素材のクレジット
