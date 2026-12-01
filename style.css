@@ -71,6 +71,13 @@ kbd {
   border-radius: 6px; background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
+.map-pick { display: flex; gap: 10px; justify-content: center; margin: 2px 0 12px; }
+.map-btn {
+  font-family: inherit; font-size: 15px; font-weight: 700; color: var(--ink);
+  padding: 8px 26px; border-radius: 999px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.1); border: 1.5px solid rgba(255, 255, 255, 0.3);
+}
+.map-btn.sel { background: var(--accent); color: #17220f; border-color: var(--accent); }
 .cta {
   display: inline-block; padding: 12px 28px; border-radius: 999px;
   background: var(--accent); color: #17220f; font-weight: 700;

@@ -108,6 +108,15 @@ async function init() {
   // 草原は開けていて日差しが強いので、光を少し落とす（池の設定はそのまま）
   if (MAP === 'meadow') { sun.intensity = 2.9; scene.environmentIntensity = 0.55; renderer.toneMappingExposure = 0.62; }
   if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '草原の丘を、カエルになって歩き回ろう。南の岩の間から池へ帰れる。';
+  let chosenMap = MAP;
+  document.querySelectorAll('.map-btn').forEach((b) => {
+    b.classList.toggle('sel', b.dataset.map === MAP);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      chosenMap = b.dataset.map;
+      document.querySelectorAll('.map-btn').forEach((x) => x.classList.toggle('sel', x === b));
+    });
+  });
   let leaving = false;
   const goMap = (url) => {
     const d = document.createElement('div');
@@ -253,6 +262,7 @@ async function init() {
   $('start').classList.remove('hidden');
   let started = false;
   $('start').addEventListener('click', () => {
+    if (chosenMap !== MAP) { location.assign(chosenMap === 'meadow' ? '?map=meadow' : './'); return; }
     started = true;
     sfx.init();
     $('start').classList.add('hidden');
