@@ -8,14 +8,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
-import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makePadTexture, makeBlobTexture } from './textures.js';
+import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makeBlobTexture } from './textures.js';
 import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
-import { createRocks } from './world/rocks.js';
 import { createTrees } from './world/trees.js';
-import { createPlants } from './world/plants.js';
+import { createMossyRocks, rockTop, createLotus, createPothos } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
-import { createWater, createPondLife } from './world/pond.js';
+import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
 import { createMeadow } from './world/meadow.js';
 import { createPollen, WaterFx } from './world/fx.js';
@@ -112,12 +111,12 @@ async function init() {
   envScene.add(envSky);
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
-  scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
+  scene.fog = new THREE.FogExp2(0xd9e7c6, 0.035);
   if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog = null; // 草原に霧は不要
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
-  const SH = 15;
+  const SH = new URLSearchParams(location.search).get('map') === 'meadow' ? 15 : 8;
   sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 160 });
   sun.shadow.bias = -0.0002;
@@ -162,26 +161,34 @@ async function init() {
   }
 
   let plants = { drips: [] };
+  let startRock = null;
   let minimap;
   if (MAP === 'pond') {
-    await progress(0.42, '岩を置いています…');
-    const rocks = createRocks(scene, colliders, rockDetail);
+    // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
+    await progress(0.42, '苔むした岩を置いています…');
+    const rocks = createMossyRocks(scene, colliders, rockDetail);
+    startRock = rocks[0];
 
     await progress(0.55, '木を育てています…');
-    const treeTrunks = createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW });
-    plants = createPlants(scene, colliders, { low: LOW });
+    const treeTrunks = createTrees(scene, colliders, {
+      bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
+      spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 1.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
+      forestR: [9, 22], trunkScale: 0.5,
+    });
+    createPothos(scene, treeTrunks, { low: LOW });
 
     await progress(0.66, '池をつくっています…');
-    createWater(scene, waterNormals, LOW ? 384 : 768);
-    const pondLife = createPondLife(scene, colliders, makePadTexture(), bark);
-    minimap = createMinimap(document.getElementById('minimap'), { trees: treeTrunks, rocks, pads: pondLife.pads, log: pondLife.log });
+    createWater(scene, waterNormals, LOW ? 384 : 768, { size: 9, scale: 22 });
+    const lotus = createLotus(scene, colliders, { low: LOW });
+    plants = { drips: lotus.drips };
+    minimap = createMinimap(document.getElementById('minimap'), { range: 7, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
   } else {
     await progress(0.5, '草原をひろげています…');
     const meadow = createMeadow(scene, colliders, { low: LOW });
     minimap = createMinimap(document.getElementById('minimap'), { range: 120, trees: meadow.trees, rocks: meadow.rocks, tower: meadow.tower });
   }
   const fx = new WaterFx(scene);
-  const pollen = createPollen(LOW ? 400 : 1200);
+  const pollen = MAP === 'meadow' ? createPollen(LOW ? 400 : 1200) : createPollen(LOW ? 250 : 600, 7);
   if (MAP !== 'meadow') scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
 
   await progress(0.74, '草を生やしています…');
@@ -213,7 +220,7 @@ async function init() {
       setTimeout(() => el.classList.remove('pop'), 250);
     }
   };
-  if (MAP === 'pond') frog.respawn(0, 13, new THREE.Vector3(0, 0, -1));
+  if (MAP === 'pond') frog.respawn(startRock.x, startRock.z, new THREE.Vector3(0, 0, -1), rockTop(startRock) + 0.03);
   else frog.respawn(0, 88, new THREE.Vector3(0, 0, -1));
   const rig = new CameraRig(camera, collider);
   rig.snap(frog.pos);

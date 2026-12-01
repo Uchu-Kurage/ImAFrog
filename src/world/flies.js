@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../noise.js';
-import { heightAt, pondDistance, grassDensityAt, WATER_Y } from './terrain.js';
+import { heightAt, pondDistance, grassDensityAt, WATER_Y, getActiveMap } from './terrain.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
@@ -44,13 +44,16 @@ export class Flies {
   place(f) {
     const rnd = this.rnd;
     for (let tries = 0; tries < 200; tries++) {
-      const a = rnd() * Math.PI * 2, r = 2 + rnd() * 16;
+      const small = getActiveMap() === 'pond';
+      const a = rnd() * Math.PI * 2, r = small ? 0.3 + rnd() * 5 : 2 + rnd() * 16;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const pd = pondDistance(x, z);
       const h = heightAt(x, z);
-      const ok = (pd > 8.5 && pd < 16) || (h < WATER_Y - 0.2 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5;
+      const ok = small
+        ? (pd > 1.6 && pd < 4.5) || (h < WATER_Y - 0.1 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5
+        : (pd > 8.5 && pd < 16) || (h < WATER_Y - 0.2 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5;
       if (!ok) continue;
-      f.anchor.set(x, Math.max(h, WATER_Y) + 0.12 + rnd() * 0.45, z);
+      f.anchor.set(x, Math.max(h, WATER_Y) + (small ? 0.04 + rnd() * 0.25 : 0.12 + rnd() * 0.45), z);
       f.pos.copy(f.anchor);
       f.prev.copy(f.anchor);
       return;

@@ -116,9 +116,10 @@ export class FrogController {
     }
   }
 
-  respawn(x, z, facing) {
-    this.pos.set(x, heightAt(x, z) + RADIUS + 0.05, z);
-    this.spawn.set(x, 0, z);
+  respawn(x, z, facing, y = null) {
+    this.pos.set(x, y ?? heightAt(x, z) + RADIUS + 0.05, z);
+    this.spawn.set(x, y ?? 0, z);
+    this.spawnY = y;
     this.vel.set(0, 0, 0);
     this.state = 'air';
     this.normal.copy(WORLD_UP);
@@ -159,7 +160,7 @@ export class FrogController {
     this.anim.squash = Math.max(0, this.anim.squash - dt * 4);
     this.landCrouch = Math.max(0, this.landCrouch - dt * 4);
 
-    if (inp.pressed('KeyR')) this.respawn(this.spawn.x, this.spawn.z, this.fwd);
+    if (inp.pressed('KeyR')) this.respawn(this.spawn.x, this.spawn.z, this.fwd, this.spawnY);
 
     // 溜めジャンプ（地上・壁・水中のみ）
     const grounded = this.state !== 'air';

@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { createNoise2D, mulberry32, fbm2, smoothstep } from '../noise.js';
 
 export const WATER_Y = 0;
-export const TERRAIN_SIZE = 520;
+// 池のマップは小さな庭池（半径約6m）。地形の範囲と解像度もマップごとに切り替える
+export let TERRAIN_SIZE = 520;
 export const TERRAIN_SEG = 512;
 const N = TERRAIN_SEG + 1;
-const CELL = TERRAIN_SIZE / TERRAIN_SEG;
+let CELL = TERRAIN_SIZE / TERRAIN_SEG;
 
 const rnd = mulberry32(20241);
 const nWarp = createNoise2D(rnd);
@@ -19,35 +20,32 @@ const nCol2 = createNoise2D(rnd);
 
 // マップ切り替え（池／草原）。地形を作る前に main が決める
 let activeMap = 'pond';
-export function setActiveMap(m) { activeMap = m; }
+export function setActiveMap(m) {
+  activeMap = m;
+  TERRAIN_SIZE = m === 'meadow' ? 520 : 64;
+  CELL = TERRAIN_SIZE / TERRAIN_SEG;
+  INNER_HALF = m === 'meadow' ? CELL * 79 : CELL * 64; // 池は中心±8mを約3cm間隔に
+}
+export function getActiveMap() { return activeMap; }
 export function clampRadius(x, z) {
   if (activeMap === 'meadow') return 115;
-  return (Math.abs(x) < 4.5 && z < 0) ? 30 : 20; // 北の出口通路だけ少し先まで
+  return 6;
 }
 
 export function pondDistance(x, z) {
-  return Math.hypot(x, z * 1.15) + nWarp(x * 0.035, z * 0.035) * 3.2;
+  return Math.hypot(x, z * 1.15) + nWarp(x * 0.45, z * 0.45) * 0.3;
 }
 
+// 小さな庭池：幅約4mの池と、低い岸辺。半径6mの外は土手が立ち上がって囲む
 function pondHeightAt(x, z) {
   const r = Math.hypot(x, z);
-  let h = 0.8;
-  h += (fbm2(nRoll, x * 0.011, z * 0.011, 4) * 0.5 + 0.5) * 2.0 * smoothstep(10, 20, r);
-  h += fbm2(nMid, x * 0.045, z * 0.045, 3) * 0.35;
-  h += nFine(x * 0.17, z * 0.17) * 0.07;
-  const t = smoothstep(13, 5, pondDistance(x, z));
-  h = h * (1 - t) + (-2.4 + nFine(x * 0.08, z * 0.08) * 0.3) * t;
-  const rim = smoothstep(16, 30, r);
-  h += rim * rim * 15 * (0.65 + 0.5 * (fbm2(nRim, x * 0.006, z * 0.006, 3) * 0.5 + 0.5));
-  // 北の出口：尾根を貫く森の通路（スタート地点の反対側）
-  if (z < -4) {
-    const cf = smoothstep(-4, -9, z) * (1 - smoothstep(2.0, 5.0, Math.abs(x)));
-    if (cf > 0) {
-      const t = Math.min(1, (-z - 6) / 20);
-      const pathH = 1.0 + Math.sin(t * Math.PI) * 1.6;
-      h = h * (1 - cf) + pathH * cf;
-    }
-  }
+  let h = 0.12;
+  h += fbm2(nMid, x * 0.35, z * 0.35, 3) * 0.05;
+  h += nFine(x * 2.5, z * 2.5) * 0.008;
+  const t = smoothstep(2.4, 1.0, pondDistance(x, z));
+  h = h * (1 - t) + (-0.45 + nFine(x * 0.8, z * 0.8) * 0.05) * t;
+  const rim = smoothstep(5.8, 14, r);
+  h += rim * rim * 3.0 * (0.7 + 0.5 * (fbm2(nRim, x * 0.12, z * 0.12, 3) * 0.5 + 0.5));
   return h;
 }
 
@@ -71,7 +69,7 @@ export function heightAt(x, z) {
 const grassData = new Float32Array(N * N * 4);
 
 // 中心部だけ細かいメッシュにして、カエル目線でも起伏がなめらかに見えるようにする
-export const INNER_HALF = CELL * 79; // 外側メッシュの頂点にぴったり合わせる（約80m）
+export let INNER_HALF = CELL * 79; // 外側メッシュの頂点にぴったり合わせる
 const UV_SCALE = 1 / 2.5; // 地面ディテールの繰り返し（ワールド座標）
 
 const cLush = new THREE.Color(0x34501f), cGrass = new THREE.Color(0x4c6a28), cDry = new THREE.Color(0x7d7a40);
@@ -87,12 +85,12 @@ function groundColor(x, z, h, ny, c) {
     c.lerp(cRock, smoothstep(0.82, 0.62, ny));
     return c;
   }
-  c.copy(cLush).lerp(cGrass, nCol(x * 0.03, z * 0.03) * 0.5 + 0.5);
-  c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.55);
-  c.lerp(cDirt, smoothstep(0.5, 0.12, h));
-  c.lerp(cMud, smoothstep(0.05, -0.6, h));
-  c.lerp(cForest, smoothstep(14, 24, r) * 0.7);
-  c.lerp(cRock, smoothstep(0.82, 0.62, ny));
+  c.copy(cLush).lerp(cGrass, nCol(x * 0.4, z * 0.4) * 0.5 + 0.5);
+  c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.15, z * 0.15)) * 0.4);
+  c.lerp(cDirt, smoothstep(0.07, 0.02, h));
+  c.lerp(cMud, smoothstep(0.0, -0.12, h));
+  c.lerp(cForest, smoothstep(5, 8, r) * 0.7);
+  c.lerp(cMud, smoothstep(0.75, 0.5, ny) * 0.5); // 急な土手は湿った土と落ち葉の色
   return c;
 }
 
@@ -146,9 +144,10 @@ export function createTerrain(detail, { innerSeg = 512 } = {}) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i), ny = nor.getY(i);
     const r = Math.hypot(x, z);
-    let d = smoothstep(0.1, 0.4, h) * smoothstep(0.72, 0.9, ny);
-    d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * 0.07, z * 0.07, 2));
-    d *= activeMap === 'meadow' ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(13, 20, r);
+    const meadow = activeMap === 'meadow';
+    let d = (meadow ? smoothstep(0.1, 0.4, h) : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
+    d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * (meadow ? 0.07 : 0.6), z * (meadow ? 0.07 : 0.6), 2));
+    d *= meadow ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(6, 9, r);
     grassData[i * 4] = h;
     grassData[i * 4 + 1] = d;
     grassData[i * 4 + 2] = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));

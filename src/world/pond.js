@@ -8,10 +8,10 @@ import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass, grassDensityAt, WATER_Y } from './terrain.js';
 
 // 反射＋屈折で水底が透けて見える池の水面
-export function createWater(scene, normals, res = 768) {
-  const water = new Water(new THREE.PlaneGeometry(40, 40), {
+export function createWater(scene, normals, res = 768, { size = 40, scale = 60 } = {}) {
+  const water = new Water(new THREE.PlaneGeometry(size, size), {
     color: 0xa8a689,
-    scale: 60,
+    scale,
     flowDirection: new THREE.Vector2(0.6, 0.25),
     flowSpeed: 0.006,
     reflectivity: 0.32,
@@ -25,7 +25,7 @@ export function createWater(scene, normals, res = 768) {
   scene.add(water);
 
   // 太陽の照り返し（さざ波に揺れるきらめきと光の道）
-  const glitter = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  const glitter = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uN0: { value: normals[0] }, uN1: { value: normals[1] }, uTime: globalUniforms.uTime, uSun: globalUniforms.uSunDir },
     vertexShader: `

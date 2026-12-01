@@ -8,7 +8,8 @@ import { heightAt, pondDistance, stampGrass, WATER_Y } from './terrain.js';
 const cStone = new THREE.Color(0x7a766c), cStone2 = new THREE.Color(0x938d80), cDark = new THREE.Color(0x3c3a35);
 const cMoss = new THREE.Color(0x4b5f22), cMoss2 = new THREE.Color(0x6e7a2e), cWet = new THREE.Color(0x2e2c26);
 
-function rockGeometry(rnd, detail, w, h, d, baseY) {
+// opts.moss: 1 で苔むした岩（上面から側面まで苔で覆う）。mossScale は苔のまだらの細かさ
+export function rockGeometry(rnd, detail, w, h, d, baseY, { moss: mossAmt = 0, mossScale = 0.9 } = {}) {
   let g = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('normal');
   g.deleteAttribute('uv');
@@ -54,7 +55,10 @@ function rockGeometry(rnd, detail, w, h, d, baseY) {
     c.copy(cStone).lerp(cStone2, n1);
     c.lerp(cDark, smoothstep(1.0, 0.82, cav[i]) * 0.6);
     c.lerp(cDark, smoothstep(0.35, 0, y / h) * 0.35);
-    const moss = smoothstep(0.45, 0.85, ny) * smoothstep(-0.2, 0.3, noise(x * 0.9, y * 0.9 + 5, z * 0.9));
+    const mn = noise(x * mossScale, y * mossScale + 5, z * mossScale);
+    const moss = mossAmt > 0
+      ? Math.min(1, smoothstep(-0.35, 0.35, ny) * smoothstep(-0.55, 0.05, mn) + smoothstep(0.5, 0.8, ny) * 0.6)
+      : smoothstep(0.45, 0.85, ny) * smoothstep(-0.2, 0.3, mn);
     c.lerp(cMoss, moss * 0.9);
     c.lerp(cMoss2, moss * n1 * 0.4);
     c.lerp(cWet, smoothstep(WATER_Y + 0.15, WATER_Y - 0.05, baseY + y) * 0.75);

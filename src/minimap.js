@@ -3,7 +3,7 @@ import { heightAt, WATER_Y } from './world/terrain.js';
 
 // 表示する半径（m）はマップごとに渡す。池は世界の端（20m）がほぼ収まる大きさ
 
-export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log = null, range = 22, tower = null } = {}) {
+export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log = null, range = 22, tower = null, shore = 0.25, deep = 2.2 } = {}) {
   const RANGE = range;
   const ctx = canvas.getContext('2d');
   const S = canvas.width;
@@ -23,9 +23,9 @@ export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log =
       const r = Math.hypot(x, z);
       let c;
       if (h < WATER_Y - 0.03) {
-        const d = Math.min(1, (WATER_Y - h) / 2.2);
+        const d = Math.min(1, (WATER_Y - h) / deep);
         c = mix([127, 174, 148], [38, 84, 66], d); // 浅い水色 → 深い緑
-      } else if (h < 0.25) {
+      } else if (h < shore) {
         c = [119, 113, 63]; // 岸の泥
       } else {
         const t = Math.min(1, h / 6);
@@ -62,7 +62,7 @@ export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log =
   // 木：樹冠の丸＋幹
   for (const t of trees) {
     b.fillStyle = 'rgba(38,74,32,0.55)';
-    b.beginPath(); b.arc(X(t.x), Y(t.z), Math.max(3, t.r * 2.4 * scale), 0, 7); b.fill();
+    b.beginPath(); b.arc(X(t.x), Y(t.z), Math.max(3, t.r * (RANGE < 10 ? 1.2 : 2.4) * scale), 0, 7); b.fill();
     b.fillStyle = '#5d4a33';
     b.beginPath(); b.arc(X(t.x), Y(t.z), Math.max(1.2, t.r * 0.5 * scale), 0, 7); b.fill();
   }

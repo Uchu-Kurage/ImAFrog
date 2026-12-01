@@ -6,7 +6,8 @@ import { patchMaterial, windPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass } from './terrain.js';
 
-export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, low = false }) {
+// spots を渡すとその位置に木を立てる（小さな庭池用）。forestR は遠景の森を置く半径の範囲
+export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1 }) {
   const rnd = mulberry32(4242);
   const noise = createNoise3D(rnd);
 
@@ -22,19 +23,19 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: 0.45, depthPacking: THREE.RGBADepthPacking });
 
   // 位置決め：スタート近くに1本＋池のまわり
-  const spots = [{ x: 5, z: 16 }];
+  const spots = fixedSpots ? fixedSpots.slice() : [{ x: 5, z: 16 }];
   const ok = (x, z, sep) => pondDistance(x, z) >= 13.5 && !(Math.abs(x) < 4.5 && z < -6) &&
     !spots.some((s) => Math.hypot(s.x - x, s.z - z) < sep) &&
     !avoid.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 2.5);
   // 太陽の方角に森をつくり、木漏れ日が池に差し込むようにする
   const sunA = Math.atan2(sunDir.z, sunDir.x);
-  let tries = 0;
+  let tries = fixedSpots ? 99999 : 0;
   while (spots.length < 12 && tries++ < 6000) {
     const a = sunA + (rnd() - 0.5) * 1.3, r = 13 + rnd() * 7;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (ok(x, z, 8.5)) spots.push({ x, z });
   }
-  tries = 0;
+  tries = fixedSpots ? 99999 : 0;
   while (spots.length < 22 && tries++ < 6000) {
     const a = rnd() * Math.PI * 2, r = 13 + rnd() * 10;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -66,10 +67,10 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   }
 
   const trunks = [];
-  spots.push({ x: -5.5, z: -19 }, { x: 5.8, z: -23 }); // 出口の門の木
+  if (!fixedSpots) spots.push({ x: -5.5, z: -19 }, { x: 5.8, z: -23 }); // 出口の門の木
   for (const { x, z } of spots) {
     const H = 20 + rnd() * 10;
-    const R = 0.85 + rnd() * 0.55;
+    const R = (0.85 + rnd() * 0.55) * trunkScale;
     const ph = rnd() * 10, ph2 = rnd() * 10;
     const lx = (rnd() - 0.5) * 2.4, lz = (rnd() - 0.5) * 2.4;
     const base = heightAt(x, z) - 0.6;
@@ -117,7 +118,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
     scene.add(mesh);
     colliders.push(mesh);
     stampGrass(x, z, R * 2.6, 0.15);
-    trunks.push({ x, z, r: R * 2 });
+    trunks.push({ x, z, r: R * 2, mesh, path: trunkPath, H });
   }
 
   const leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafMat, leafMatrices.length);
@@ -128,8 +129,8 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   leaves.computeBoundingSphere();
   scene.add(leaves);
 
-  createMushrooms(scene, colliders, trunks, rnd);
-  createForest(scene, rnd);
+  if (mushrooms) createMushrooms(scene, colliders, trunks, rnd);
+  createForest(scene, rnd, forestR, !fixedSpots);
   return trunks;
 }
 
@@ -143,6 +144,7 @@ function createMushrooms(scene, colliders, trunks, rnd) {
     for (let i = 0; i < n; i++) {
       const a = rnd() * Math.PI * 2, d = t.r * 0.7 + 0.4 + rnd() * 1.6;
       const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
+      if (heightAt(x, z) < 0.04) continue;
       const s = 0.6 + rnd() * 0.9;
       const stemH = 0.16 * s, capR = 0.11 * s;
       const g = new THREE.Group();
@@ -174,7 +176,7 @@ function createMushrooms(scene, colliders, trunks, rnd) {
 }
 
 // 外周の丘に並ぶ遠景の森（軽量）
-function createForest(scene, rnd) {
+function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true) {
   const count = 900;
   const trunkGeo = new THREE.CylinderGeometry(0.25, 0.45, 1, 6);
   trunkGeo.translate(0, 0.5, 0);
@@ -200,9 +202,9 @@ function createForest(scene, rnd) {
   let ci = 0;
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
-    const r = 18 + Math.pow(rnd(), 0.7) * 10;
+    const r = r0 + Math.pow(rnd(), 0.7) * (r1 - r0);
     let x = Math.cos(a) * r; const z = Math.sin(a) * r;
-    if (Math.abs(x) < 5.5 && z < -8) x += x < 0 ? -7 : 7; // 北の出口通路を空ける
+    if (exitGap && Math.abs(x) < 5.5 && z < -8) x += x < 0 ? -7 : 7; // 北の出口通路を空ける
     const h = heightAt(x, z);
     const H = 15 + rnd() * 11;
     q.identity();
