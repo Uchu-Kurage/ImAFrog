@@ -160,6 +160,7 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
   right: calc(16px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top));
 }
 .is-touch #charge { bottom: calc(140px + env(safe-area-inset-bottom)); }
+.is-touch .tbtn.tiny { top: calc(154px + env(safe-area-inset-top)); }
 
 /* 捕まえた虫の数 */
 #minimap {
@@ -172,6 +173,7 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
 }
 @media (max-width: 640px) {
   #minimap { width: 96px; height: 96px; top: 10px; right: 10px; }
+  .is-touch .tbtn.tiny { top: calc(116px + env(safe-area-inset-top)); }
 }
 #bugs {
   position: absolute; right: calc(20px + env(safe-area-inset-right)); top: calc(158px + env(safe-area-inset-top));

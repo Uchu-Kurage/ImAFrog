@@ -66,6 +66,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   }
 
   const trunks = [];
+  spots.push({ x: -5.5, z: -19 }, { x: 5.8, z: -23 }); // 出口の門の木
   for (const { x, z } of spots) {
     const H = 20 + rnd() * 10;
     const R = 0.85 + rnd() * 0.55;
