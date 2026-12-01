@@ -41,8 +41,9 @@ async function progress(p, text) {
 }
 
 async function init() {
-  patchFog(SUN_DIR);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
+  const IS_MEADOW = new URLSearchParams(location.search).get('map') === 'meadow';
+  if (IS_MEADOW) SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
+  patchFog(SUN_DIR, IS_MEADOW ? { gildColor: [0.95, 0.97, 1.0], gildAmt: 0.3, addColor: [0.9, 0.95, 1.0], addAmt: 0.4 } : undefined);
   // --- レンダラー ---
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const pixelRatio = Math.min(devicePixelRatio, LOW ? 1.25 : 1.5);
@@ -87,7 +88,7 @@ async function init() {
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') { scene.fog.color.set(0xc3d9ea); scene.fog.density = 0.0075; }
+  if (new URLSearchParams(location.search).get('map') === 'meadow') { scene.fog.color.set(0xc3d9ea); scene.fog.density = 0.0045; }
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
@@ -206,7 +207,7 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
-  godRays.intensity = MAP === 'meadow' ? 0.45 : 1.4;
+  godRays.intensity = MAP === 'meadow' ? 0.3 : 1.4;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光

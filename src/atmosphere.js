@@ -5,7 +5,9 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 const v3 = (v) => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
 
 // 全マテリアル共通の霧を差し替える（マテリアル生成・コンパイル前に呼ぶ）
-export function patchFog(sunDir) {
+export function patchFog(sunDir, { gildColor = [1.0, 0.74, 0.42], gildAmt = 0.85, addColor = [1.0, 0.8, 0.55], addAmt = 2.0 } = {}) {
+  const gc = gildColor.map((n) => n.toFixed(3)).join(', ');
+  const ac = addColor.map((n) => n.toFixed(3)).join(', ');
   const C = THREE.ShaderChunk;
   C.fog_pars_vertex = `
 #ifdef USE_FOG
@@ -38,8 +40,8 @@ export function patchFog(sunDir) {
   #endif
   vec3 fogDirN = normalize( vFogDir );
   float sunAmt = max( dot( fogDirN, ${v3(sunDir)} ), 0.0 );
-  vec3 fogCol = mix( fogColor, vec3( 1.0, 0.74, 0.42 ) * 1.9, pow( sunAmt, 5.0 ) * 0.85 );
-  fogCol += vec3( 1.0, 0.8, 0.55 ) * pow( sunAmt, 40.0 ) * 2.0;
+  vec3 fogCol = mix( fogColor, vec3( ${gc} ) * 1.9, pow( sunAmt, 5.0 ) * ${gildAmt.toFixed(3)} );
+  fogCol += vec3( ${ac} ) * pow( sunAmt, 40.0 ) * ${addAmt.toFixed(3)};
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
 #endif`;
 }
