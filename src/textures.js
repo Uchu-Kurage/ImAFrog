@@ -104,7 +104,7 @@ export function makeRockDetail() {
 
 export function makeWaterNormals() {
   const S = 512;
-  return [7, 8].map((seed) => normalMap(tileNoise(S, S, { px: 4, py: 4, octaves: 5, gain: 0.5, seed }), S, S, 18));
+  return [7, 8].map((seed) => normalMap(tileNoise(S, S, { px: 4, py: 4, octaves: 5, gain: 0.5, seed }), S, S, 9));
 }
 
 // 樹皮（縦に伸びた割れ目）

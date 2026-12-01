@@ -68,10 +68,25 @@ export function createPollen(count = 1200, box = 18) {
 export class WaterFx {
   constructor(scene) {
     this.ripples = [];
-    const geo = new THREE.RingGeometry(0.86, 1, 48);
+    // 明暗の帯が外へ広がる同心円の波紋（光の映り込みの揺れを表現）
+    const geo = new THREE.PlaneGeometry(2, 2);
     geo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 32; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+    for (let i = 0; i < 40; i++) {
+      const mat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false,
+        uniforms: { uLife: { value: 1 }, uStrength: { value: 1 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `
+          uniform float uLife; uniform float uStrength; varying vec2 vUv;
+          void main() {
+            float r = length(vUv);
+            float front = uLife;
+            float x = (front - r) * 26.0;
+            float band = sin(x) * exp(-x * x * 0.012) * step(0.0, x + 3.0);
+            float a = abs(band) * (1.0 - uLife) * (1.0 - smoothstep(0.85, 1.0, r)) * 0.42 * uStrength;
+            gl_FragColor = vec4(vec3(band > 0.0 ? 1.0 : 0.05), a);
+          }`,
+      });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.visible = false;
       mesh.layers.set(1);
@@ -124,13 +139,25 @@ export class WaterFx {
     }
   }
 
+  // 葉先から落ちる雫（水面に落ちたら波紋）
+  drip(p) {
+    for (let i = 0; i < this.alive.length; i++) {
+      if (this.alive[i] > 0) continue;
+      this.drops[i * 3] = p.x; this.drops[i * 3 + 1] = p.y; this.drops[i * 3 + 2] = p.z;
+      this.vel[i * 3] = this.vel[i * 3 + 1] = this.vel[i * 3 + 2] = 0;
+      this.alive[i] = 2;
+      return;
+    }
+  }
+
   update(dt) {
     for (const r of this.ripples) {
       if (r.life >= 1) continue;
       r.life = Math.min(1, r.life + dt / r.dur);
-      const s = r.size * (0.06 + Math.sqrt(r.life) * 0.9);
+      const s = r.size;
       r.mesh.scale.set(s, 1, s);
-      r.mesh.material.opacity = (1 - r.life) * 0.32 * r.strength;
+      r.mesh.material.uniforms.uLife.value = r.life;
+      r.mesh.material.uniforms.uStrength.value = r.strength;
       if (r.life >= 1) r.mesh.visible = false;
     }
     for (let i = 0; i < this.alive.length; i++) {
@@ -139,7 +166,10 @@ export class WaterFx {
       this.drops[i * 3] += this.vel[i * 3] * dt;
       this.drops[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
       this.drops[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
-      if (this.drops[i * 3 + 1] < WATER_Y) { this.alive[i] = 0; this.drops[i * 3 + 1] = -999; }
+      if (this.drops[i * 3 + 1] < WATER_Y) {
+        if (this.alive[i] === 2) this.ripple(this.drops[i * 3], this.drops[i * 3 + 2], 0.55, 1.2, 2.6);
+        this.alive[i] = 0; this.drops[i * 3 + 1] = -999;
+      }
     }
     this.dropGeo.attributes.position.needsUpdate = true;
   }

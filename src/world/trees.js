@@ -6,7 +6,7 @@ import { patchMaterial, windPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass } from './terrain.js';
 
-export function createTrees(scene, colliders, { bark, leafTex, avoid }) {
+export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, low = false }) {
   const rnd = mulberry32(4242);
   const noise = createNoise3D(rnd);
 
@@ -23,22 +23,34 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid }) {
 
   // 位置決め：スタート近くに1本＋池のまわり
   const spots = [{ x: 8.5, z: 31 }];
+  const ok = (x, z, sep) => pondDistance(x, z) >= 27 &&
+    !spots.some((s) => Math.hypot(s.x - x, s.z - z) < sep) &&
+    !avoid.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 2.5);
+  // 太陽の方角に森をつくり、木漏れ日が池に差し込むようにする
+  const sunA = Math.atan2(sunDir.z, sunDir.x);
   let tries = 0;
-  while (spots.length < 8 && tries++ < 3000) {
+  while (spots.length < 11 && tries++ < 4000) {
+    const a = sunA + (rnd() - 0.5) * 1.3, r = 29 + rnd() * 22;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (ok(x, z, 8.5)) spots.push({ x, z });
+  }
+  tries = 0;
+  while (spots.length < 18 && tries++ < 3000) {
     const a = rnd() * Math.PI * 2, r = 30 + rnd() * 50;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (pondDistance(x, z) < 29) continue;
-    if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 15)) continue;
-    if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 3)) continue;
+    if (Math.hypot(x, z - 26) < 9) continue;
+    if (!ok(x, z, 12)) continue;
     spots.push({ x, z });
   }
 
+  const leafScale = low ? 0.55 : 1;
   const leafMatrices = [];
   const leafColors = [];
   const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
   const leafPalette = [0x9cc06a, 0x86b45a, 0xb4c878, 0x7aa850, 0xc8cf7a];
 
   function addCluster(center, radius, n) {
+    n = Math.round(n * leafScale);
     for (let i = 0; i < n; i++) {
       tmpP.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
       if (tmpP.lengthSq() > 1) { i--; continue; }

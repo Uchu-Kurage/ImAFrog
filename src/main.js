@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
@@ -12,6 +11,8 @@ import { createTerrain, buildGrassTexture, heightAt, WATER_Y } from './world/ter
 import { createGrass } from './world/grass.js';
 import { createRocks } from './world/rocks.js';
 import { createTrees } from './world/trees.js';
+import { createPlants } from './world/plants.js';
+import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater, createPondLife } from './world/pond.js';
 import { createPollen, WaterFx } from './world/fx.js';
 import { Collider } from './collision.js';
@@ -34,6 +35,7 @@ async function progress(p, text) {
 }
 
 async function init() {
+  patchFog(SUN_DIR);
   // --- レンダラー ---
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const pixelRatio = Math.min(devicePixelRatio, LOW ? 1.25 : 1.5);
@@ -75,10 +77,10 @@ async function init() {
   }
   envScene.add(envSky);
   scene.environment = pmrem.fromScene(envScene).texture;
-  scene.environmentIntensity = 0.75;
-  scene.fog = new THREE.FogExp2(0xa9b6b8, 0.0055);
+  scene.environmentIntensity = 0.55;
+  scene.fog = new THREE.FogExp2(0x93a39c, 0.006);
 
-  const sun = new THREE.DirectionalLight(0xffdcb0, 3.0);
+  const sun = new THREE.DirectionalLight(0xffcf94, 3.4);
   sun.castShadow = true;
   const SH = 28;
   sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
@@ -86,7 +88,7 @@ async function init() {
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.25));
+  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.12));
 
   await progress(0.12, 'テクスチャを生成しています…');
   const ground = makeGroundDetail();
@@ -104,7 +106,8 @@ async function init() {
   const rocks = createRocks(scene, colliders, rockDetail);
 
   await progress(0.55, '木を育てています…');
-  createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks });
+  createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW });
+  const plants = createPlants(scene, colliders, { low: LOW });
 
   await progress(0.66, '池をつくっています…');
   const water = createWater(scene, waterNormals, LOW ? 384 : 768);
@@ -138,24 +141,31 @@ async function init() {
 
   // --- ポストプロセス ---
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LOW ? 0 : 4 });
+  rt.depthTexture = new THREE.DepthTexture(1, 1);
   const composer = new EffectComposer(renderer, rt);
+  composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.35, 3.0);
-  if (params.get('bloom') === '1') composer.addPass(bloom);
+  const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
+  if (params.get('rays') !== '0') composer.addPass(godRays);
+  composer.addPass(new OutputPass());
+  // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
   composer.addPass(new ShaderPass({
     uniforms: { tDiffuse: { value: null } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `
       uniform sampler2D tDiffuse; varying vec2 vUv;
       void main() {
-        vec4 c = texture2D(tDiffuse, vUv);
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(l), c, 1.12);
+        c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
+        c += vec3(0.05, 0.03, -0.01) * smoothstep(0.45, 1.0, l);
+        c *= mix(vec3(0.94, 0.98, 1.02), vec3(1.0), smoothstep(0.0, 0.35, l));
         vec2 d = vUv - 0.5;
-        c.rgb *= 1.0 - dot(d, d) * 0.75;
-        c.rgb *= vec3(1.03, 1.0, 0.95);
-        gl_FragColor = c;
+        c *= 1.0 - dot(d, d) * 0.85;
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }`,
   }));
-  composer.addPass(new OutputPass());
   composer.setPixelRatio(pixelRatio);
   composer.setSize(innerWidth, innerHeight);
 
@@ -201,6 +211,7 @@ async function init() {
 
   // --- ループ ---
   let last = performance.now();
+  let dripTimer = 1;
   const lightOffset = SUN_DIR.clone().multiplyScalar(70);
   const texel = (SH * 2) / sun.shadow.mapSize.x;
   const lightBasis = new THREE.Matrix4().lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
@@ -240,6 +251,13 @@ async function init() {
     pollen.update(camera.position, renderer.getPixelRatio() * innerHeight / 900 * 2.5);
     su.time.value += dt;
     fx.update(dt);
+    // カメラ近くの葉先からときどき雫が落ちる
+    dripTimer -= dt;
+    if (dripTimer <= 0 && plants.drips.length) {
+      dripTimer = 0.25 + Math.random() * 0.6;
+      const near = plants.drips.filter((p) => p.distanceToSquared(camera.position) < 225);
+      if (near.length) fx.drip(near[Math.floor(Math.random() * near.length)]);
+    }
 
     // 接地影
     down.copy(frog.up).negate();

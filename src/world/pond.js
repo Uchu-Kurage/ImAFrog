@@ -3,18 +3,18 @@ import * as THREE from 'three';
 import { Water } from 'three/addons/objects/Water2.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../noise.js';
-import { patchMaterial, windPatch } from '../shared.js';
+import { patchMaterial, windPatch, globalUniforms } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass, grassDensityAt, WATER_Y } from './terrain.js';
 
 // 反射＋屈折で水底が透けて見える池の水面
 export function createWater(scene, normals, res = 768) {
   const water = new Water(new THREE.PlaneGeometry(90, 90), {
-    color: 0xa8bfa4,
+    color: 0xa8a689,
     scale: 60,
     flowDirection: new THREE.Vector2(0.6, 0.25),
-    flowSpeed: 0.012,
-    reflectivity: 0.06,
+    flowSpeed: 0.006,
+    reflectivity: 0.1,
     textureWidth: res,
     textureHeight: res,
     normalMap0: normals[0],
@@ -23,6 +23,35 @@ export function createWater(scene, normals, res = 768) {
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER_Y;
   scene.add(water);
+
+  // 太陽の照り返し（さざ波に揺れるきらめきと光の道）
+  const glitter = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uN0: { value: normals[0] }, uN1: { value: normals[1] }, uTime: globalUniforms.uTime, uSun: globalUniforms.uSunDir },
+    vertexShader: `
+      varying vec3 vW;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `
+      uniform sampler2D uN0; uniform sampler2D uN1; uniform float uTime; uniform vec3 uSun;
+      varying vec3 vW;
+      void main() {
+        vec2 uv = vW.xz;
+        vec3 n0 = texture2D(uN0, uv * 0.45 + vec2(uTime * 0.012, uTime * 0.007)).xyz * 2.0 - 1.0;
+        vec3 n1 = texture2D(uN1, uv * 1.3 - vec2(uTime * 0.02, -uTime * 0.016)).xyz * 2.0 - 1.0;
+        vec3 n = normalize(vec3((n0.x + n1.x) * 0.6, 1.0, (n0.y + n1.y) * 0.6));
+        vec3 v = normalize(cameraPosition - vW);
+        float s = max(dot(reflect(-uSun, n), v), 0.0);
+        float glint = pow(s, 900.0) * 30.0;
+        float path = pow(max(dot(reflect(-uSun, vec3(0.0, 1.0, 0.0)), v), 0.0), 18.0);
+        float sheen = pow(s, 60.0) * 1.4 * path;
+        float fade = exp(-length(cameraPosition - vW) * 0.02);
+        gl_FragColor = vec4(vec3(1.0, 0.8, 0.52) * (glint * (0.3 + path) + sheen) * fade, 1.0);
+      }`,
+  }));
+  glitter.position.y = WATER_Y + 0.002;
+  glitter.layers.set(1);
+  glitter.renderOrder = 1;
+  scene.add(glitter);
   return water;
 }
 
@@ -32,10 +61,10 @@ export function createPondLife(scene, colliders, padTex, bark) {
   // 睡蓮の葉：見た目は薄い円盤、当たり判定は少し厚い円柱（泳いで横から登れる）
   const padGeo = new THREE.CircleGeometry(1, 40, 0.2, Math.PI * 2 - 0.4);
   padGeo.rotateX(-Math.PI / 2);
-  const padMat = new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.4, side: THREE.DoubleSide });
+  const padMat = new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.55, side: THREE.DoubleSide, envMapIntensity: 0.5 });
   const pads = [];
   let tries = 0;
-  while (pads.length < 26 && tries++ < 3000) {
+  while (pads.length < 70 && tries++ < 6000) {
     const x = (rnd() - 0.5) * 44, z = (rnd() - 0.5) * 40;
     if (heightAt(x, z) > -0.3 || pondDistance(x, z) > 20) continue;
     const r = 0.22 + rnd() * 0.33;
