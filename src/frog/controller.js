@@ -35,6 +35,9 @@ export class FrogController {
     this.noAttach = 0;
     this.noGrip = 0;
     this.hopTimer = 0;
+    this.hopPrep = -1;     // 跳ぶ前のしゃがみ（秒）
+    this.hopping = false;  // ぴょん移動の空中か
+    this.landCrouch = 0;   // 着地で膝を曲げて受け止める
     this.rippleTimer = 0;
     this.airT = 0;
     this.kickT = 1;
@@ -153,6 +156,7 @@ export class FrogController {
     this.noGrip -= dt;
     this.hopTimer -= dt;
     this.anim.squash = Math.max(0, this.anim.squash - dt * 4);
+    this.landCrouch = Math.max(0, this.landCrouch - dt * 4);
 
     if (inp.pressed('KeyR')) this.respawn(this.spawn.x, this.spawn.z, this.fwd);
 
@@ -181,7 +185,8 @@ export class FrogController {
     this.updateActions(dt);
     this.updateOrientation(dt);
     const a = this.anim;
-    a.crouch = this.charging ? this.charge : 0;
+    a.crouch = this.charging ? this.charge : Math.max(this.hopPrep >= 0 ? 0.6 : 0, this.landCrouch);
+    a.hop = this.hopping && this.state === 'air';
     a.state = this.state;
     a.wall = this.onWall;
     a.vel.copy(this.vel);
@@ -201,14 +206,24 @@ export class FrogController {
     const moving = wish.lengthSq() > 0.01;
     const onGround = this.normal.y >= GROUND_NY;
 
-    // Shift：地面ではぴょんぴょん跳ねる
-    if (inp.down('ShiftLeft') || inp.down('ShiftRight')) {
-      if (moving && onGround && !this.charging && this.hopTimer <= 0) {
-        this.vel.copy(this.normal).multiplyScalar(0.5).addScaledVector(wish, 0.65);
+    // Shift：地面ではぴょんぴょん跳ねる（一瞬しゃがんでから、ゆったりした弧で跳ぶ）
+    const hopKey = inp.down('ShiftLeft') || inp.down('ShiftRight');
+    if (this.hopPrep >= 0) {
+      this.hopPrep -= dt;
+      if (this.hopPrep < 0) {
+        const dir = moving ? wish : this.fwd;
+        this.vel.copy(this.normal).multiplyScalar(0.85).addScaledVector(dir, 0.75);
         this.leave(0.08);
-        this.hopTimer = 0.12;
+        this.hopping = true;
         return;
       }
+      this.anim.move = 0;
+      this.vel.set(0, 0, 0);
+      return;
+    }
+    if (hopKey && moving && onGround && !this.charging && this.hopTimer <= 0) {
+      this.hopPrep = 0.06;
+      return;
     }
 
     const speed = (onGround ? 0.16 : 0.11) * (this.charging ? 0.25 : 1);
@@ -383,6 +398,8 @@ export class FrogController {
       this.onEvent('splash', 0.5 + power * 0.5);
     }
     this.leave(0.1);
+    this.hopping = false;
+    this.hopPrep = -1;
     this.onEvent('jump', power);
   }
 
@@ -396,7 +413,15 @@ export class FrogController {
     this.state = 'stick';
     this.normal.copy(n);
     this.vel.set(0, 0, 0);
-    this.anim.squash = Math.min(1, impact / 3);
+    if (this.hopping) {
+      // ぴょん移動の着地：つぶれずに膝で受け止め、少し間をおいて次へ
+      this.landCrouch = 0.55;
+      this.hopTimer = 0.14;
+      this.anim.squash = Math.min(0.15, impact / 20);
+      this.hopping = false;
+    } else {
+      this.anim.squash = Math.min(1, impact / 3);
+    }
     this.onEvent('land', impact);
   }
 
@@ -407,6 +432,8 @@ export class FrogController {
       this.onEvent('splash', p);
     }
     this.kickT = 0.5;
+    this.hopping = false;
+    this.hopPrep = -1;
     this.state = 'swim';
     this.vel.y *= 0.3;
     this.normal.copy(WORLD_UP);

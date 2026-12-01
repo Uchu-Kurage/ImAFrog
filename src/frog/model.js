@@ -254,7 +254,7 @@ export class FrogModel {
     let pitch;
     if (grounded) pitch = 0.3 * (1 - s.move) * (1 - s.wall) + 0.06 * s.move + 0.08 * s.crouch;
     else if (swimming) pitch = -0.04 + Math.sin(this.t * 1.5) * 0.02;
-    else pitch = THREE.MathUtils.clamp(Math.atan2(a.vy, Math.max(0.5, Math.hypot(a.vel.x, a.vel.z))) * 0.45, -0.45, 0.45);
+    else pitch = THREE.MathUtils.clamp(Math.atan2(a.vy, Math.max(0.5, Math.hypot(a.vel.x, a.vel.z))) * (a.hop ? 0.18 : 0.45), -0.45, 0.45);
     s.pitch += (pitch - s.pitch) * k(10);
     const sway = Math.sin(this.t * 9) * 0.025 * s.move * s.ground;
     s.roll += (sway - s.roll) * k(10);
@@ -325,6 +325,12 @@ export class FrogModel {
         if (a.move < 0.1) e = 0.25 + Math.sin(this.t * 2) * 0.08;
         B = lerpArr(HIND.swim[0], HIND.ext[0], e);
         C = lerpArr(HIND.swim[1], HIND.ext[1], e);
+      } else if (a.hop) {
+        // ぴょん移動：滞空（約0.19秒）に合わせて、蹴り出し → たたむ
+        const u = a.airT / 0.19;
+        const e = smoothstep(0.0, 0.2, u) * (1 - smoothstep(0.35, 0.85, u));
+        B = lerpArr(HIND.sit[0], HIND.ext[0], e * 0.85);
+        C = lerpArr(HIND.sit[1], HIND.ext[1], e * 0.85);
       } else {
         // 空中：踏み切りで伸ばす → たたむ → 長い落下では広げる
         const e = 1 - smoothstep(0.12, 0.32, a.airT);
@@ -339,6 +345,10 @@ export class FrogModel {
       if (swimming) {
         H = FRONT.swim.slice();
         H[2] += Math.sin(this.t * 3 + S) * 0.006;
+      } else if (a.hop) {
+        // 前脚：踏み切りで少し引き、後半は着地に向けて前へ
+        const u = a.airT / 0.19;
+        H = lerpArr(lerpArr(FRONT.sit, FRONT.back, (1 - smoothstep(0.1, 0.45, u)) * 0.5), FRONT.reach, smoothstep(0.45, 0.9, u) * 0.6);
       } else {
         // 踏み切りでは腕を後ろへ、落ち始めたら着地に備えて前へ伸ばす
         const back = 1 - smoothstep(0.1, 0.3, a.airT);

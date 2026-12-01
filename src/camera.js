@@ -29,7 +29,11 @@ export class CameraRig {
 
   update(dt, frogPos, frogUp) {
     _goal.copy(frogPos).addScaledVector(frogUp, 0.012).y += 0.012;
-    this.target.lerp(_goal, 1 - Math.exp(-dt * 14));
+    // 水平はすばやく、上下はゆっくり追う（跳ねても画面が揺れない）
+    const kh = 1 - Math.exp(-dt * 14), kv = 1 - Math.exp(-dt * 5);
+    this.target.x += (_goal.x - this.target.x) * kh;
+    this.target.z += (_goal.z - this.target.z) * kh;
+    this.target.y += (_goal.y - this.target.y) * kv;
     _dir.set(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
 
     let d = this.dist;
