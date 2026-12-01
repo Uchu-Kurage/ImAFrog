@@ -161,17 +161,98 @@ function gridGeometry(size, seg, cx, cz, skirt) {
   return geo;
 }
 
-function paint(geo) {
+function paint(geo, photo = false) {
   const pos = geo.attributes.position, nor = geo.attributes.normal;
   const colors = new Float32Array(pos.count * 3), c = new THREE.Color();
+  const splat = photo ? new Float32Array(pos.count * 3) : null;
   for (let i = 0; i < pos.count; i++) {
-    groundColor(pos.getX(i), pos.getZ(i), pos.getY(i), nor.getY(i), c);
+    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i), ny = nor.getY(i);
+    if (photo) {
+      // 写真素材の混ぜ具合：x=砂利 y=小道 z=池の底の泥（残りが林床）。色は明るさの揺らぎだけ
+      const gv = gravelFactor(x, z), pf = pathFactor(x, z), mud = smoothstep(-0.02, -0.14, h);
+      splat[i * 3] = gv * (1 - mud * 0.7);
+      splat[i * 3 + 1] = pf * (1 - gv);
+      splat[i * 3 + 2] = mud;
+      const r = Math.hypot(x, z);
+      const v = 0.9 + 0.2 * (nCol(x * 0.35, z * 0.35) * 0.5 + 0.5);
+      const dark = 1 - 0.35 * smoothstep(5, 9, r) - 0.25 * smoothstep(0.8, 0.5, ny);
+      c.setRGB(v * dark, v * dark * (1.0 + 0.04 * nCol2(x * 0.2, z * 0.2)), v * dark * 0.97);
+    } else {
+      groundColor(x, z, h, ny, c);
+    }
     colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (photo) geo.setAttribute('aSplat', new THREE.BufferAttribute(splat, 3));
 }
 
-export function createTerrain(detail, { innerSeg = 512 } = {}) {
+// 写真素材の地面：林床・砂利・小道・泥を、高さ（明るさ）でなじませて混ぜる
+function photoGroundMaterial(ph) {
+  const L = [ph.ground, ph.gravel, ph.path, ph.mud];
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  mat.onBeforeCompile = (shader) => {
+    L.forEach((l, i) => {
+      shader.uniforms['tC' + i] = { value: l.colorRough };
+      shader.uniforms['tN' + i] = { value: l.normal };
+    });
+    shader.uniforms.uTile = { value: new THREE.Vector4(...L.map((l) => 1 / l.size)) };
+    shader.vertexShader = 'attribute vec3 aSplat;\nvarying vec3 vSplat;\nvarying vec3 vPW;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vSplat = aSplat;
+        vPW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+    shader.fragmentShader = `
+      uniform sampler2D tC0, tC1, tC2, tC3, tN0, tN1, tN2, tN3;
+      uniform vec4 uTile;
+      varying vec3 vSplat; varying vec3 vPW;
+      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + 1.0), f.x), f.y);
+      }
+      const mat2 ROT = mat2(0.8, -0.6, 0.6, 0.8);
+      float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+    ` + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 wp = vec2(vPW.x, -vPW.z);
+        // 林床は向きと大きさを変えた2枚目を混ぜて、くり返し模様を目立たなくする
+        float nmix = smoothstep(0.3, 0.7, vnoise(wp * 0.5));
+        vec2 uvA = wp * uTile.x, uvB = ROT * (wp * uTile.x * 0.71) + 0.37;
+        vec4 c0 = mix(texture2D(tC0, uvA), texture2D(tC0, uvB), nmix);
+        vec4 c1 = texture2D(tC1, wp * uTile.y);
+        vec4 c2 = texture2D(tC2, wp * uTile.z);
+        vec4 c3 = texture2D(tC3, wp * uTile.w);
+        vec4 sw = vec4(max(0.0, 1.0 - vSplat.x - vSplat.y - vSplat.z), vSplat);
+        vec4 hh = vec4(lum(c0.rgb), lum(c1.rgb) * 1.3, lum(c2.rgb), lum(c3.rgb));
+        sw = sw * (0.25 + hh);
+        sw = pow(sw, vec4(2.5));
+        sw /= max(dot(sw, vec4(1.0)), 1e-4);
+        vec4 sc = c0 * sw.x + c1 * sw.y + c2 * sw.z + c3 * sw.w;
+        diffuseColor.rgb *= sc.rgb;
+        float splatRough = sc.a;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * mix(0.55, 1.0, splatRough);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 nA = texture2D(tN0, uvA).xyz * 2.0 - 1.0;
+          vec3 nB = texture2D(tN0, uvB).xyz * 2.0 - 1.0;
+          nB.xy = nB.xy * ROT; // 回したぶん戻す
+          vec3 tn = mix(nA, nB, nmix) * sw.x
+            + (texture2D(tN1, wp * uTile.y).xyz * 2.0 - 1.0) * sw.y
+            + (texture2D(tN2, wp * uTile.z).xyz * 2.0 - 1.0) * sw.z
+            + (texture2D(tN3, wp * uTile.w).xyz * 2.0 - 1.0) * sw.w;
+          tn.xy *= 1.2;
+          tn = normalize(tn);
+          vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          vec3 T = normalize(vec3(1.0, 0.0, 0.0) - wn * wn.x);
+          vec3 B = cross(wn, T);
+          wn = normalize(T * tn.x + B * tn.y + wn * tn.z);
+          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'terrain-photo';
+  return mat;
+}
+
+export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
   // 外側：1m 間隔。草のデータもここから作る
   const outer = gridGeometry(TERRAIN_SIZE, TERRAIN_SEG, 0, 0, false);
   const pos = outer.attributes.position, nor = outer.attributes.normal;
@@ -188,7 +269,7 @@ export function createTerrain(detail, { innerSeg = 512 } = {}) {
     grassData[i * 4 + 2] = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));
     grassData[i * 4 + 3] = 1;
   }
-  paint(outer);
+  paint(outer, !!photos);
   // 中心部の三角形を抜く
   const idx = outer.index.array, keep = [];
   for (let t = 0; t < idx.length; t += 3) {
@@ -208,10 +289,10 @@ export function createTerrain(detail, { innerSeg = 512 } = {}) {
 
   // 内側：細かいメッシュ
   const inner = gridGeometry(INNER_HALF * 2, innerSeg, 0, 0, true);
-  paint(inner);
+  paint(inner, !!photos);
 
   for (const t of [detail.map, detail.normal]) t.repeat.set(1, 1);
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = photos ? photoGroundMaterial(photos) : new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: detail.map,
     normalMap: detail.normal,

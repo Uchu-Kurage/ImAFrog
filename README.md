@@ -46,3 +46,8 @@ npm run dev      # http://localhost:5173 を開く
   ゲーム側（`src/frog/model.js`）は、このボーンを足の接地IK・姿勢・表情のプロシージャルアニメーションで動かします。
 
 カエル以外のテクスチャはすべてコード内で手続き生成しています（画像ファイルなし）。
+
+## 素材のクレジット
+
+池のマップの地面・砂利・小道・池の底・樹皮・岩肌には、[Poly Haven](https://polyhaven.com/) の CC0 素材を使っています（`public/textures/`）。
+forest_leaves_02 / forest_ground_04 / mossy_rock（Rob Tuytel）、ganges_river_pebbles（Amal Kumar）、mud_forest（eye-candy.xyz）、bark_willow_02（Charlotte Baglioni）。

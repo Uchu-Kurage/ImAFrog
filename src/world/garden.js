@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { mulberry32 } from '../noise.js';
-import { patchMaterial, triplanarPatch, windPatch } from '../shared.js';
+import { patchMaterial, triplanarPatch, photoTriplanarPatch, windPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { rockGeometry } from './rocks.js';
 import { heightAt, pondDistance, stampGrass, gravelFactor, WATER_Y } from './terrain.js';
@@ -11,12 +11,13 @@ import { heightAt, pondDistance, stampGrass, gravelFactor, WATER_Y } from './ter
 const UP = new THREE.Vector3(0, 1, 0);
 
 // ---------------------------------------------------------------- 苔むした岩
-export function createMossyRocks(scene, colliders, rockDetail) {
+export function createMossyRocks(scene, colliders, rockDetail, photo = null) {
   const rnd = mulberry32(31);
   const mat = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.92, sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x9fd060),
   });
-  patchMaterial(mat, 'mossrock-tri', triplanarPatch({ map: rockDetail.map, normal: rockDetail.normal, scale: 3.0, strength: 0.7, colorAmount: 0.6 }));
+  if (photo) patchMaterial(mat, 'mossrock-photo', photoTriplanarPatch({ tex: photo, size: 1.2, keepVertexColor: 0.35, strength: 0.9 }));
+  else patchMaterial(mat, 'mossrock-tri', triplanarPatch({ map: rockDetail.map, normal: rockDetail.normal, scale: 3.0, strength: 0.7, colorAmount: 0.6 }));
   const rocks = [];
   const place = (x, z, w, h, d, sink, moss) => {
     const g0 = Math.min(heightAt(x - w * 0.4, z), heightAt(x + w * 0.4, z), heightAt(x, z - d * 0.4), heightAt(x, z + d * 0.4));

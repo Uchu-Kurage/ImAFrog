@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D, createNoise2D, mulberry32 } from '../noise.js';
-import { patchMaterial, windPatch } from '../shared.js';
+import { patchMaterial, windPatch, alphaRoughPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass } from './terrain.js';
 
@@ -12,9 +12,15 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   const noise = createNoise3D(rnd);
 
   bark.map.repeat.set(1, 1);
-  const barkMat = new THREE.MeshStandardMaterial({
-    map: bark.map, normalMap: bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.95, color: 0xb8ac9c,
-  });
+  // bark.photo：写真素材（色の A に粗さ、tile は実寸 m）。なければ手続き生成の樹皮
+  const barkMat = bark.photo
+    ? patchMaterial(new THREE.MeshStandardMaterial({
+      map: bark.photo.colorRough, normalMap: bark.photo.normal, normalScale: new THREE.Vector2(1.3, 1.3), roughness: 1, color: 0xe6e0d8,
+    }), 'bark-photo', alphaRoughPatch)
+    : new THREE.MeshStandardMaterial({
+      map: bark.map, normalMap: bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.95, color: 0xb8ac9c,
+    });
+  const tile = bark.photo ? bark.photo.size : null;
 
   const leafMat = new THREE.MeshStandardMaterial({
     map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75, alphaToCoverage: true,
@@ -86,7 +92,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
       const bump = 1 + 0.05 * noise(Math.cos(th) * 1.5, hh * 0.6, Math.sin(th) * 1.5);
       return R * (1 - 0.6 * t) * flare * roots * bump;
     };
-    const parts = [tubeGeometry(trunkPath, trunkRadius, { lenSegs: 56, radSegs: 36, uRepeat: Math.round(R * 6), vScale: 0.6 })];
+    const parts = [tubeGeometry(trunkPath, trunkRadius, { lenSegs: 56, radSegs: 36, uRepeat: tile ? Math.max(1, Math.round((2 * Math.PI * R * 1.3) / tile)) : Math.round(R * 6), vScale: tile ? 1 / tile : 0.6 })];
 
     // 枝
     const nb = 5 + Math.floor(rnd() * 3);
@@ -102,7 +108,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
       const droop = 0.4 + rnd() * 0.6;
       const path = (t, out) => out.copy(s0).addScaledVector(d0, t * L).add(tmpP.set(0, -Math.sin(t * Math.PI) * droop * 0.5 + t * t * 0.6, 0));
       const rad = (t) => br * (1 - 0.72 * t);
-      parts.push(tubeGeometry(path, rad, { lenSegs: 16, radSegs: 14, uRepeat: 2, vScale: 0.6 }));
+      parts.push(tubeGeometry(path, rad, { lenSegs: 16, radSegs: 14, uRepeat: tile ? 1 : 2, vScale: tile ? 1 / tile : 0.6 }));
       path(1, end);
       addCluster(end, 3.0 + rnd() * 1.2, 420);
       path(0.6, end);

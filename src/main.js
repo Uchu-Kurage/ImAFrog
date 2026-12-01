@@ -12,6 +12,7 @@ import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafT
 import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees } from './world/trees.js';
+import { loadPondPhotos } from './photoTextures.js';
 import { createMossyRocks, createGravel, createLotus, createPothos } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
@@ -153,9 +154,16 @@ async function init() {
     setTimeout(() => location.assign(url), 550);
   };
 
+  // 池のマップは実物を撮影した素材を使う
+  let photos = null;
+  if (MAP === 'pond') {
+    await progress(0.18, '素材を読み込んでいます…');
+    photos = await loadPondPhotos();
+  }
+
   await progress(0.25, '地形をつくっています…');
   const colliders = [];
-  for (const m of createTerrain(ground, { innerSeg: LOW ? 256 : 512 })) {
+  for (const m of createTerrain(ground, { innerSeg: LOW ? 256 : 512, photos })) {
     scene.add(m);
     colliders.push(m);
   }
@@ -166,12 +174,12 @@ async function init() {
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
     await progress(0.42, '苔むした岩を置いています…');
-    const rocks = createMossyRocks(scene, colliders, rockDetail);
+    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock);
     createGravel(scene, { low: LOW });
 
     await progress(0.55, '木を育てています…');
     const treeTrunks = createTrees(scene, colliders, {
-      bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
+      bark: { ...bark, photo: photos.bark }, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
       spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
       forestR: [9, 22], trunkScale: 0.5,
     });
