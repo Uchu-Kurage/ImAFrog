@@ -236,7 +236,7 @@ function createMoss(scene, colliders, rnd, low) {
   const det = makeMossDetail();
   patchMaterial(mat, 'moss', triplanarPatch({ map: det.map, normal: det.normal, scale: 0.9, strength: 0.9, colorAmount: 0.5 }));
   const cA = new THREE.Color(0x4f8a16), cB = new THREE.Color(0x86b82a), cD = new THREE.Color(0x26380f);
-  const count = low ? 22 : 40;
+  const count = low ? 36 : 64;
   let placed = 0, tries = 0;
   while (placed < count && tries++ < 5000) {
     const a = rnd() * Math.PI * 2, rr = 8 + rnd() * 9;

@@ -29,17 +29,17 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   // 太陽の方角に森をつくり、木漏れ日が池に差し込むようにする
   const sunA = Math.atan2(sunDir.z, sunDir.x);
   let tries = 0;
-  while (spots.length < 11 && tries++ < 4000) {
+  while (spots.length < 15 && tries++ < 6000) {
     const a = sunA + (rnd() - 0.5) * 1.3, r = 13 + rnd() * 7;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (ok(x, z, 8.5)) spots.push({ x, z });
+    if (ok(x, z, 6.5)) spots.push({ x, z });
   }
   tries = 0;
-  while (spots.length < 18 && tries++ < 3000) {
+  while (spots.length < 30 && tries++ < 6000) {
     const a = rnd() * Math.PI * 2, r = 13 + rnd() * 10;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.hypot(x, z - 13) < 5) continue;
-    if (!ok(x, z, 12)) continue;
+    if (!ok(x, z, 8.5)) continue;
     spots.push({ x, z });
   }
 
@@ -199,7 +199,7 @@ function createForest(scene, rnd) {
   let ci = 0;
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
-    const r = 21 + Math.pow(rnd(), 0.7) * 14;
+    const r = 18 + Math.pow(rnd(), 0.7) * 10;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const h = heightAt(x, z);
     const H = 7 + rnd() * 9;

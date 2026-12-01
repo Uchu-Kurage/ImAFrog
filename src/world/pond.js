@@ -151,7 +151,7 @@ function createReeds(scene, rnd) {
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr * 0.9;
     const h = heightAt(x, z);
     if (h < -0.45 || h > 0.3) continue;
-    if (Math.hypot(x, z - 26) < 4) continue;
+    if (Math.hypot(x, z - 13) < 4) continue;
     // 群生させる
     const n = 6 + Math.floor(rnd() * 10);
     for (let k = 0; k < n; k++) {
