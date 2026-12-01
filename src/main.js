@@ -45,7 +45,7 @@ async function init() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.5;
+  renderer.toneMappingExposure = 0.62;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('app').appendChild(renderer.domElement);
@@ -80,8 +80,8 @@ async function init() {
   }
   envScene.add(envSky);
   scene.environment = pmrem.fromScene(envScene).texture;
-  scene.environmentIntensity = 0.32;
-  scene.fog = new THREE.FogExp2(0x2e4423, 0.035);
+  scene.environmentIntensity = 0.55;
+  scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.4);
   sun.castShadow = true;
@@ -91,7 +91,7 @@ async function init() {
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.1));
+  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.18));
 
   await progress(0.12, 'テクスチャを生成しています…');
   const ground = makeGroundDetail();
@@ -167,7 +167,7 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
-  godRays.intensity = 1.7;
+  godRays.intensity = 1.4;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
