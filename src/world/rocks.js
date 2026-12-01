@@ -87,8 +87,8 @@ export function createRocks(scene, colliders, rockDetail) {
   }
 
   // 池の向こう岸の崖（登れる高台）
-  place(-4, -15, 6, 4.5, 5);
-  place(2, -16.5, 5, 6, 4.5);
+  place(-5.5, -15, 6, 4.5, 5);
+  place(5, -16.5, 5, 6, 4.5);
   place(-7, -14, 3.5, 2.5, 3.5);
   place(5, -15, 3, 2, 2.8);
   // スタート付近の登りやすい岩
@@ -123,6 +123,15 @@ export function createRocks(scene, colliders, rockDetail) {
     const s = big ? 2 + rnd() * 2.5 : 0.35 + rnd() * 1.4;
     place(x, z, s * (0.8 + rnd() * 0.5), s * (0.45 + rnd() * 0.5), s * (0.8 + rnd() * 0.5));
     count++;
+  }
+  // 池のまわりを岩で囲う（北側は次のマップへの出口として開ける）
+  for (let i = 0; i < 30; i++) {
+    const a = (i / 30) * Math.PI * 2;
+    const x = Math.cos(a) * 14.6, z = Math.sin(a) * 14.6;
+    if (Math.abs(x) < 3.2 && z < 0) continue; // 出口
+    if (Math.hypot(x, z - 13) < 2.2) continue; // スタート地点のすぐ後ろは開ける
+    const s = 1.1 + rnd() * 1.5;
+    place(x + (rnd() - 0.5) * 0.8, z + (rnd() - 0.5) * 0.8, s * (0.9 + rnd() * 0.5), s * (0.55 + rnd() * 0.4), s * (0.9 + rnd() * 0.5), 0.45);
   }
   return placed;
 }

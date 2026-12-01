@@ -1,9 +1,10 @@
 // ミニマップ：池と岸の地形を下絵に、木・岩・睡蓮・倒木と、カエルと虫の位置を描く
 import { heightAt, WATER_Y } from './world/terrain.js';
 
-const RANGE = 22; // 表示する半径（m）。世界の端（20m）がほぼ収まる大きさ
+// 表示する半径（m）はマップごとに渡す。池は世界の端（20m）がほぼ収まる大きさ
 
-export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log = null } = {}) {
+export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log = null, range = 22, tower = null } = {}) {
+  const RANGE = range;
   const ctx = canvas.getContext('2d');
   const S = canvas.width;
   const scale = S / (RANGE * 2);
@@ -29,7 +30,7 @@ export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log =
       } else {
         const t = Math.min(1, h / 6);
         c = mix([96, 122, 54], [56, 88, 40], t); // 草 → 森の緑
-        if (r > 15) c = mix(c, [44, 74, 36], Math.min(1, (r - 15) / 6)); // 尾根は濃い森色
+        if (r > RANGE * 0.68) c = mix(c, [44, 74, 36], Math.min(1, (r - RANGE * 0.68) / (RANGE * 0.27))); // 尾根は濃い森色
       }
       b.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
       b.fillRect(px, py, step, step);
@@ -51,6 +52,12 @@ export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log =
   for (const p of pads) {
     b.fillStyle = 'rgba(140,190,110,0.85)';
     b.beginPath(); b.arc(X(p.x), Y(p.z), Math.max(1.5, p.r * scale), 0, 7); b.fill();
+  }
+  // 鉄塔
+  if (tower) {
+    b.fillStyle = '#3f4247';
+    const tx = X(tower.x), ty = Y(tower.z);
+    b.beginPath(); b.moveTo(tx, ty - 6); b.lineTo(tx - 5, ty + 5); b.lineTo(tx + 5, ty + 5); b.closePath(); b.fill();
   }
   // 木：樹冠の丸＋幹
   for (const t of trees) {

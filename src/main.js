@@ -9,7 +9,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
 import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makePadTexture, makeBlobTexture } from './textures.js';
-import { createTerrain, buildGrassTexture, heightAt, WATER_Y } from './world/terrain.js';
+import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createRocks } from './world/rocks.js';
 import { createTrees } from './world/trees.js';
@@ -17,6 +17,7 @@ import { createPlants } from './world/plants.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater, createPondLife } from './world/pond.js';
 import { createMinimap } from './minimap.js';
+import { createMeadow } from './world/meadow.js';
 import { createPollen, WaterFx } from './world/fx.js';
 import { Collider } from './collision.js';
 import { FrogModel } from './frog/model.js';
@@ -84,6 +85,7 @@ async function init() {
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
+  if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog.density = 0.0065;
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
@@ -101,6 +103,18 @@ async function init() {
   const bark = makeBark();
   const waterNormals = makeWaterNormals();
 
+  const MAP = new URLSearchParams(location.search).get('map') === 'meadow' ? 'meadow' : 'pond';
+  setActiveMap(MAP);
+  if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '草原の丘を、カエルになって歩き回ろう。南の岩の間から池へ帰れる。';
+  let leaving = false;
+  const goMap = (url) => {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;background:#0c1408;opacity:0;transition:opacity .5s;z-index:99;pointer-events:none';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '1'; });
+    setTimeout(() => location.assign(url), 550);
+  };
+
   await progress(0.25, '地形をつくっています…');
   const colliders = [];
   for (const m of createTerrain(ground, { innerSeg: LOW ? 256 : 512 })) {
@@ -108,17 +122,25 @@ async function init() {
     colliders.push(m);
   }
 
-  await progress(0.42, '岩を置いています…');
-  const rocks = createRocks(scene, colliders, rockDetail);
+  let plants = { drips: [] };
+  let minimap;
+  if (MAP === 'pond') {
+    await progress(0.42, '岩を置いています…');
+    const rocks = createRocks(scene, colliders, rockDetail);
 
-  await progress(0.55, '木を育てています…');
-  const treeTrunks = createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW });
-  const plants = createPlants(scene, colliders, { low: LOW });
+    await progress(0.55, '木を育てています…');
+    const treeTrunks = createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW });
+    plants = createPlants(scene, colliders, { low: LOW });
 
-  await progress(0.66, '池をつくっています…');
-  const water = createWater(scene, waterNormals, LOW ? 384 : 768);
-  const pondLife = createPondLife(scene, colliders, makePadTexture(), bark);
-  const minimap = createMinimap(document.getElementById('minimap'), { trees: treeTrunks, rocks, pads: pondLife.pads, log: pondLife.log });
+    await progress(0.66, '池をつくっています…');
+    createWater(scene, waterNormals, LOW ? 384 : 768);
+    const pondLife = createPondLife(scene, colliders, makePadTexture(), bark);
+    minimap = createMinimap(document.getElementById('minimap'), { trees: treeTrunks, rocks, pads: pondLife.pads, log: pondLife.log });
+  } else {
+    await progress(0.5, '草原をひろげています…');
+    const meadow = createMeadow(scene, colliders, { low: LOW });
+    minimap = createMinimap(document.getElementById('minimap'), { range: 120, trees: meadow.trees, rocks: meadow.rocks, tower: meadow.tower });
+  }
   const fx = new WaterFx(scene);
   const pollen = createPollen(LOW ? 400 : 1200);
   scene.add(pollen.object);
@@ -152,7 +174,8 @@ async function init() {
       setTimeout(() => el.classList.remove('pop'), 250);
     }
   };
-  frog.respawn(0, 13, new THREE.Vector3(0, 0, -1));
+  if (MAP === 'pond') frog.respawn(0, 13, new THREE.Vector3(0, 0, -1));
+  else frog.respawn(0, 88, new THREE.Vector3(0, 0, -1));
   const rig = new CameraRig(camera, collider);
   rig.snap(frog.pos);
 
@@ -271,6 +294,10 @@ async function init() {
     frogModel.root.quaternion.copy(frog.quat);
     frogModel.update(dt, frog.anim);
     minimap.update(frog.pos, frog.fwd, flies.flies);
+    if (!leaving) {
+      if (MAP === 'pond' && frog.pos.z < -25 && Math.abs(frog.pos.x) < 4.5) { leaving = true; goMap('?map=meadow'); }
+      else if (MAP === 'meadow' && frog.pos.z > 93) { leaving = true; goMap('./'); }
+    }
     rig.update(dt, frog.pos, frog.up);
 
     // 影カメラをカエルに追従（テクセル単位でスナップしてチラつき防止）

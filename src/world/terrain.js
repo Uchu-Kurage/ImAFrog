@@ -17,11 +17,19 @@ const nRim = createNoise2D(rnd);
 const nCol = createNoise2D(rnd);
 const nCol2 = createNoise2D(rnd);
 
+// マップ切り替え（池／草原）。地形を作る前に main が決める
+let activeMap = 'pond';
+export function setActiveMap(m) { activeMap = m; }
+export function clampRadius(x, z) {
+  if (activeMap === 'meadow') return 115;
+  return (Math.abs(x) < 4.5 && z < 0) ? 30 : 20; // 北の出口通路だけ少し先まで
+}
+
 export function pondDistance(x, z) {
   return Math.hypot(x, z * 1.15) + nWarp(x * 0.035, z * 0.035) * 3.2;
 }
 
-export function heightAt(x, z) {
+function pondHeightAt(x, z) {
   const r = Math.hypot(x, z);
   let h = 0.8;
   h += (fbm2(nRoll, x * 0.011, z * 0.011, 4) * 0.5 + 0.5) * 2.0 * smoothstep(10, 20, r);
@@ -31,7 +39,32 @@ export function heightAt(x, z) {
   h = h * (1 - t) + (-2.4 + nFine(x * 0.08, z * 0.08) * 0.3) * t;
   const rim = smoothstep(16, 30, r);
   h += rim * rim * 15 * (0.65 + 0.5 * (fbm2(nRim, x * 0.006, z * 0.006, 3) * 0.5 + 0.5));
+  // 北の出口：尾根を貫く森の通路（スタート地点の反対側）
+  if (z < -4) {
+    const cf = smoothstep(-4, -9, z) * (1 - smoothstep(2.0, 5.0, Math.abs(x)));
+    if (cf > 0) {
+      const t = Math.min(1, (-z - 6) / 20);
+      const pathH = 1.0 + Math.sin(t * Math.PI) * 1.6;
+      h = h * (1 - cf) + pathH * cf;
+    }
+  }
   return h;
+}
+
+// 草原の地形：なだらかな丘と、遠くを囲む尾根
+function meadowHeightAt(x, z) {
+  const r = Math.hypot(x, z);
+  let h = 1.0;
+  h += (fbm2(nRoll, x * 0.02, z * 0.02, 4) * 0.5 + 0.5) * 3.0 * smoothstep(6, 40, r);
+  h += fbm2(nMid, x * 0.06, z * 0.06, 3) * 0.5;
+  h += nFine(x * 0.17, z * 0.17) * 0.07;
+  const rim = smoothstep(130, 230, r);
+  h += rim * rim * 38 * (0.65 + 0.5 * (fbm2(nRim, x * 0.006, z * 0.006, 3) * 0.5 + 0.5));
+  return h;
+}
+
+export function heightAt(x, z) {
+  return activeMap === 'meadow' ? meadowHeightAt(x, z) : pondHeightAt(x, z);
 }
 
 // 草シェーダー用データ：R=高さ G=草の密度 B=枯れ具合（地形の頂点と1対1）
@@ -47,6 +80,13 @@ const cForest = new THREE.Color(0x34442a);
 
 function groundColor(x, z, h, ny, c) {
   const r = Math.hypot(x, z);
+  if (activeMap === 'meadow') {
+    c.copy(cLush).lerp(cGrass, nCol(x * 0.03, z * 0.03) * 0.5 + 0.5);
+    c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.6);
+    c.lerp(cDirt, smoothstep(0.35, 0.1, h));
+    c.lerp(cRock, smoothstep(0.82, 0.62, ny));
+    return c;
+  }
   c.copy(cLush).lerp(cGrass, nCol(x * 0.03, z * 0.03) * 0.5 + 0.5);
   c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.55);
   c.lerp(cDirt, smoothstep(0.5, 0.12, h));
@@ -108,7 +148,7 @@ export function createTerrain(detail, { innerSeg = 512 } = {}) {
     const r = Math.hypot(x, z);
     let d = smoothstep(0.1, 0.4, h) * smoothstep(0.72, 0.9, ny);
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * 0.07, z * 0.07, 2));
-    d *= 1 - smoothstep(13, 20, r);
+    d *= activeMap === 'meadow' ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(13, 20, r);
     grassData[i * 4] = h;
     grassData[i * 4 + 1] = d;
     grassData[i * 4 + 2] = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));

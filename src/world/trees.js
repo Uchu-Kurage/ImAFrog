@@ -23,7 +23,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
 
   // 位置決め：スタート近くに1本＋池のまわり
   const spots = [{ x: 5, z: 16 }];
-  const ok = (x, z, sep) => pondDistance(x, z) >= 13.5 &&
+  const ok = (x, z, sep) => pondDistance(x, z) >= 13.5 && !(Math.abs(x) < 4.5 && z < -6) &&
     !spots.some((s) => Math.hypot(s.x - x, s.z - z) < sep) &&
     !avoid.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 2.5);
   // 太陽の方角に森をつくり、木漏れ日が池に差し込むようにする
@@ -200,7 +200,8 @@ function createForest(scene, rnd) {
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
     const r = 18 + Math.pow(rnd(), 0.7) * 10;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    let x = Math.cos(a) * r; const z = Math.sin(a) * r;
+    if (Math.abs(x) < 5.5 && z < -8) x += x < 0 ? -7 : 7; // 北の出口通路を空ける
     const h = heightAt(x, z);
     const H = 15 + rnd() * 11;
     q.identity();
