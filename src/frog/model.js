@@ -169,6 +169,9 @@ export class FrogModel {
     this.s = { ground: 1, wall: 0, move: 0, crouch: 0, squash: 0, pitch: 0.2, roll: 0, lift: 0 };
     this.sac = 0;
     this.gulp = 1;
+    // 呼吸：喉をこまかく上下させる呼吸と、数秒おきの深い呼吸。運動すると速く深くなる
+    this.throatDrop = 0;
+    this.br = { phase: 0, buccal: 0, lung: 0, lungT: -1, nextLung: 3, exert: 0, amt: 1 };
     this.jawOpen = 0;
     this._tgPrev = -1;
     // あくび：じっとしていると、ときどき
@@ -233,7 +236,7 @@ export class FrogModel {
     this.setBone('head', new THREE.Matrix4().multiplyMatrices(H, this.rest.head.M));
     // 鳴き袋：のどの骨を中心にふくらませる
     const c = this._throatC, g = this.gulp, sac = this.sac;
-    const S = new THREE.Matrix4().makeTranslation(c.x, c.y - 0.006 * sac, c.z)
+    const S = new THREE.Matrix4().makeTranslation(c.x, c.y - 0.006 * sac - this.throatDrop, c.z)
       .multiply(_m2.makeScale(g + 1.5 * sac, g + 2.2 * sac, g + 1.0 * sac))
       .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
     // 下あご：ちょうつがいを中心に開く（のどの骨は下あごに付いている）
@@ -279,17 +282,19 @@ export class FrogModel {
 
     const croak = a.croak;
     const sac = croak > 0 ? Math.pow(Math.sin(Math.PI * Math.min(1, ((croak * 2) % 1) / 0.9)), 0.7) : 0;
-    const breathe = Math.sin(this.t * 2.2) * 0.004;
+    const br = this.updateBreath(dt, a, grounded, swimming);
+    const breathe = br.amt * (0.007 * br.lung + 0.0015 * br.buccal);
     const sq = s.squash;
     _m.makeTranslation(this._pivot.x, this._pivot.y + s.lift, this._pivot.z);
     _m.multiply(_m2.makeRotationFromEuler(_e.set(-s.pitch, 0, s.roll)));
-    _m.multiply(_m2.makeScale(1 + 0.08 * sq - 0.03 * sac, 1 - 0.18 * sq + breathe, 1 + 0.05 * sq));
+    _m.multiply(_m2.makeScale(1 + 0.08 * sq - 0.03 * sac + breathe * 0.6, 1 - 0.18 * sq + breathe, 1 + 0.05 * sq));
     _m.multiply(_m2.makeTranslation(-this._pivot.x, -this._pivot.y, -this._pivot.z));
     this.torso.matrix.copy(_m);
     this.torso.matrixWorldNeedsUpdate = true;
 
-    // 鳴き袋：呼吸でかすかに、鳴くと2回大きく
-    this.gulp = 1 + Math.pow(Math.max(0, Math.sin(this.t * 3.1)), 4) * 0.12;
+    // 鳴き袋：呼吸で喉がふくらみ、鳴くと2回大きく
+    this.gulp = 1 + br.amt * (0.1 * br.buccal * (1 + 0.6 * br.exert) + 0.24 * br.lung);
+    this.throatDrop = br.amt * (0.0025 * br.buccal + 0.0045 * br.lung);
     this.sac = sac;
 
     // 口：舌をのばす間だけ大きく開く。飲み込むときは目をつぶる（目玉を押し下げて飲み込む）
@@ -301,6 +306,8 @@ export class FrogModel {
     }
     const yawning = this.yawn.open > open;
     open = Math.max(open, this.yawn.open);
+    // 呼吸に合わせて口元がわずかに動く（深い呼吸では唇が少しひらく）
+    open += br.amt * (0.022 * br.buccal + 0.06 * br.lung);
     this.jawOpen += (open - this.jawOpen) * k(yawning ? 20 : open > this.jawOpen ? 60 : 25);
     if (tg && this._tgPrev >= 0 && tg.t < 0 && tg.caught) { this.blink = 1; this.blinkT = Math.max(this.blinkT, 1.5); }
     this._tgPrev = tg ? tg.t : -1;
@@ -310,6 +317,37 @@ export class FrogModel {
     this.poseTrunk();
     this.updateFeet(dt, a, grounded, swimming);
     this.updateTongue(a);
+  }
+
+  updateBreath(dt, a, grounded, swimming) {
+    const br = this.br;
+    // 運動量：跳んでいる・泳いでいる間にたまり、ゆっくり落ち着く
+    if (a.state === 'air') br.exert += dt * 1.2;
+    else if (swimming && a.move > 0.1) br.exert += dt * 0.35;
+    else if (grounded && a.move > 0.1) br.exert += dt * 0.08;
+    br.exert = Math.min(1, Math.max(0, br.exert - dt * 0.07));
+    // 舌・鳴き声・あくびの間は呼吸を止める
+    const busy = (a.tongue && a.tongue.t >= 0) || a.croak > 0 || this.yawnT >= 0;
+    br.amt += ((busy ? 0 : 1) - br.amt) * (1 - Math.exp(-dt * 8));
+    // 喉の呼吸：すばやくふくらみ、ゆっくり戻る
+    br.phase += dt * Math.PI * 2 * (1.7 + 1.6 * br.exert);
+    const u = (br.phase / (Math.PI * 2)) % 1;
+    br.buccal = u < 0.35 ? Math.sin((u / 0.35) * Math.PI * 0.5) : Math.cos(((u - 0.35) / 0.65) * Math.PI * 0.5);
+    br.buccal *= 0.7 + 0.3 * br.exert;
+    // 深い呼吸：数秒おき（運動後は頻繁に）
+    br.nextLung -= dt;
+    if (br.lungT < 0 && br.nextLung <= 0 && !busy) {
+      br.lungT = 0;
+      br.nextLung = (3.5 + Math.random() * 2.5) * (1 - 0.6 * br.exert);
+    }
+    if (br.lungT >= 0) {
+      br.lungT += dt / 0.9;
+      br.lung = Math.sin(Math.min(1, br.lungT) * Math.PI) * (0.8 + 0.4 * br.exert);
+      if (br.lungT >= 1) br.lungT = -1;
+    } else {
+      br.lung = 0;
+    }
+    return br;
   }
 
   // あくび（約1.8秒）：頭を上げて口をゆっくり大きく開け、目をぎゅっとつぶって止まり、閉じる
