@@ -204,14 +204,14 @@ export class FrogController {
     // Shift：地面ではぴょんぴょん跳ねる
     if (inp.down('ShiftLeft') || inp.down('ShiftRight')) {
       if (moving && onGround && !this.charging && this.hopTimer <= 0) {
-        this.vel.copy(this.normal).multiplyScalar(1.6).addScaledVector(wish, 2.0);
+        this.vel.copy(this.normal).multiplyScalar(0.5).addScaledVector(wish, 0.65);
         this.leave(0.08);
         this.hopTimer = 0.12;
         return;
       }
     }
 
-    const speed = (onGround ? 0.55 : 0.38) * (this.charging ? 0.25 : 1);
+    const speed = (onGround ? 0.16 : 0.11) * (this.charging ? 0.25 : 1);
     const step = _m.copy(wish).multiplyScalar(speed * dt);
     const len = step.length();
     const sub = Math.max(1, Math.ceil(len / (RADIUS * 0.3)));
@@ -232,7 +232,7 @@ export class FrogController {
 
     // スタミナ：壁・天井で減り、地面で回復
     if (!onGround) {
-      this.stamina -= dt * (this.normal.y < -0.3 ? 1 / 10 : 1 / 28);
+      this.stamina -= dt * (this.normal.y < -0.3 ? 1 / 16 : 1 / 45);
       if (this.stamina <= 0 || inp.down('KeyC')) {
         this.stamina = Math.max(0, this.stamina);
         this.vel.copy(this.normal).multiplyScalar(0.8);
@@ -284,11 +284,11 @@ export class FrogController {
   updateAir(dt) {
     const wish = this.computeWish(WORLD_UP, this.wish);
     this.vel.y -= GRAVITY * dt;
-    this.vel.addScaledVector(wish, 2.4 * dt);
+    this.vel.addScaledVector(wish, 1.2 * dt);
     this.vel.multiplyScalar(1 - 0.05 * dt);
     // 水平速度の上限：ジャンプの勢いは残しつつ、空中で着地点を狙えるように
     const hs = Math.hypot(this.vel.x, this.vel.z);
-    if (hs > 2.6) { const sc = 2.6 / hs; this.vel.x *= sc; this.vel.z *= sc; }
+    if (hs > 1.3) { const sc = 1.3 / hs; this.vel.x *= sc; this.vel.z *= sc; }
     this.anim.move = 0;
     this.anim.speed = 0;
     this.airT += dt;
@@ -333,14 +333,14 @@ export class FrogController {
     this.kickT += dt;
     if (moving && this.kickT >= this.kickPeriod()) {
       this.kickT = 0;
-      const imp = sprint ? 1.05 : 0.8;
+      const imp = sprint ? 0.52 : 0.4;
       this.vel.x += wish.x * imp;
       this.vel.z += wish.z * imp;
       this.fx.ripple(this.pos.x - wish.x * 0.03, this.pos.z - wish.z * 0.03, 0.15, 0.9, 1.5);
     } else if (moving) {
       // 滑走中も少しだけ向きを変えられる
-      this.vel.x += wish.x * 0.3 * dt;
-      this.vel.z += wish.z * 0.3 * dt;
+      this.vel.x += wish.x * 0.15 * dt;
+      this.vel.z += wish.z * 0.15 * dt;
     }
     this.stamina = Math.min(1, this.stamina + dt * 0.3);
     this.anim.move = moving ? 1 : 0;
@@ -370,15 +370,15 @@ export class FrogController {
       const n = this.normal;
       if (n.y >= GROUND_NY) {
         dir.addScaledVector(n, -dir.dot(n)).normalize();
-        this.vel.copy(n).multiplyScalar(1.5 + 2.7 * power).addScaledVector(dir, (hasInput ? 0.7 : 0.3) + 2.3 * power);
+        this.vel.copy(n).multiplyScalar(0.9 + 1.6 * power).addScaledVector(dir, (hasInput ? 0.35 : 0.15) + 1.1 * power);
       } else {
-        this.vel.copy(n).multiplyScalar(1.4 + 1.6 * power)
-          .addScaledVector(WORLD_UP, (1.1 + 2.1 * power) * (n.y > -0.3 ? 1 : 0.2))
-          .addScaledVector(wish, 1.2 * power);
+        this.vel.copy(n).multiplyScalar(0.8 + 0.9 * power)
+          .addScaledVector(WORLD_UP, (0.65 + 1.2 * power) * (n.y > -0.3 ? 1 : 0.2))
+          .addScaledVector(wish, 0.7 * power);
       }
     } else if (this.state === 'swim') {
       dir.y = 0; dir.normalize();
-      this.vel.set(0, 1.9 + 1.9 * power, 0).addScaledVector(dir, 0.7 + 1.7 * power);
+      this.vel.set(0, 1.1 + 1.1 * power, 0).addScaledVector(dir, 0.35 + 0.85 * power);
       this.fx.splash(this.pos.x, this.pos.z, 0.5 + power * 0.5);
       this.onEvent('splash', 0.5 + power * 0.5);
     }
