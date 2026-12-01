@@ -171,6 +171,11 @@ export class FrogModel {
     this.gulp = 1;
     this.jawOpen = 0;
     this._tgPrev = -1;
+    // あくび：じっとしていると、ときどき
+    this.yawnT = -1;
+    this.yawn = { open: 0, lift: 0, eye: 0 };
+    this.idleT = 0;
+    this.nextYawn = 8 + Math.random() * 10;
     this.blinkT = 2 + Math.random() * 3;
     this.blink = 0;
     this.headYaw = 0;
@@ -264,6 +269,8 @@ export class FrogModel {
     if (grounded) pitch = 0.3 * (1 - s.move) * (1 - s.wall) + 0.06 * s.move + 0.08 * s.crouch;
     else if (swimming) pitch = -0.04 + Math.sin(this.t * 1.5) * 0.02;
     else pitch = THREE.MathUtils.clamp(Math.atan2(a.vy, Math.max(0.5, Math.hypot(a.vel.x, a.vel.z))) * (a.hop ? 0.18 : 0.45), -0.45, 0.45);
+    this.updateYawn(dt, a, grounded);
+    pitch += 0.1 * this.yawn.lift;
     s.pitch += (pitch - s.pitch) * k(10);
     const sway = Math.sin(this.t * 9) * 0.025 * s.move * s.ground;
     s.roll += (sway - s.roll) * k(10);
@@ -292,7 +299,9 @@ export class FrogModel {
       const t = tg.t;
       open = 0.45 * (t < 0.12 ? t / 0.12 : t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25);
     }
-    this.jawOpen += (open - this.jawOpen) * k(open > this.jawOpen ? 60 : 25);
+    const yawning = this.yawn.open > open;
+    open = Math.max(open, this.yawn.open);
+    this.jawOpen += (open - this.jawOpen) * k(yawning ? 20 : open > this.jawOpen ? 60 : 25);
     if (tg && this._tgPrev >= 0 && tg.t < 0 && tg.caught) { this.blink = 1; this.blinkT = Math.max(this.blinkT, 1.5); }
     this._tgPrev = tg ? tg.t : -1;
 
@@ -301,6 +310,37 @@ export class FrogModel {
     this.poseTrunk();
     this.updateFeet(dt, a, grounded, swimming);
     this.updateTongue(a);
+  }
+
+  // あくび（約1.8秒）：頭を上げて口をゆっくり大きく開け、目をぎゅっとつぶって止まり、閉じる
+  startYawn() {
+    if (this.yawnT < 0) this.yawnT = 0;
+  }
+
+  updateYawn(dt, a, grounded) {
+    const busy = (a.tongue && a.tongue.t >= 0) || a.croak > 0;
+    if (grounded && a.move < 0.05 && a.crouch < 0.05 && !busy) this.idleT += dt;
+    else {
+      this.idleT = 0;
+      this.yawnT = -1; // 動いたらすぐやめる
+    }
+    if (this.yawnT < 0 && this.idleT > this.nextYawn) {
+      this.yawnT = 0;
+      this.idleT = 0;
+      this.nextYawn = 8 + Math.random() * 10;
+    }
+    const y = this.yawn;
+    if (this.yawnT >= 0) {
+      this.yawnT += dt / 1.8;
+      const u = this.yawnT;
+      const env = smoothstep(0, 0.4, u) * (1 - smoothstep(0.72, 1.0, u));
+      y.open = 0.62 * env;
+      y.lift = env;
+      y.eye = smoothstep(0.3, 0.42, u) * (1 - smoothstep(0.66, 0.8, u));
+      if (u >= 1) this.yawnT = -1;
+    } else {
+      y.open = 0; y.lift = 0; y.eye = 0;
+    }
   }
 
   updateHead(dt, a, k) {
@@ -320,14 +360,15 @@ export class FrogModel {
       yaw = this.glance.yaw;
     }
     this.headYaw += (THREE.MathUtils.clamp(yaw, -0.35, 0.35) - this.headYaw) * k(6);
-    this.headPitch += (THREE.MathUtils.clamp(pt, -0.25, 0.3) - this.headPitch) * k(6);
+    pt += 0.32 * this.yawn.lift;
+    this.headPitch += (THREE.MathUtils.clamp(pt, -0.25, 0.4) - this.headPitch) * k(6);
     this.head.rotation.set(-this.headPitch, this.headYaw, 0);
 
     // まばたき：目玉を頭の中に引っ込める
     this.blinkT -= dt;
     if (this.blinkT <= 0) { this.blink = 1; this.blinkT = 2.5 + Math.random() * 5; }
     this.blink = Math.max(0, this.blink - dt / 0.22);
-    const b = Math.sin(this.blink * Math.PI);
+    const b = Math.max(Math.sin(this.blink * Math.PI), this.yawn.eye);
     for (const e of this.eyes) {
       e.eye.position.set(e.base.x, e.base.y - 0.009 * b, e.base.z);
       e.eye.scale.set(1, 1 - 0.45 * b, 1);

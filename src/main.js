@@ -241,7 +241,7 @@ async function init() {
   const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
   const helpEl = $('help'), statusEl = $('status');
 
-  window.__game = { frog, rig, camera, scene, renderer, heightAt };
+  window.__game = { frog, frogModel, rig, camera, scene, renderer, heightAt };
 
   // --- ループ ---
   let last = performance.now();
