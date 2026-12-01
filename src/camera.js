@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { heightAt, WATER_Y } from './world/terrain.js';
 
-const _dir = new THREE.Vector3(), _goal = new THREE.Vector3();
+const _dir = new THREE.Vector3(), _goal = new THREE.Vector3(), _upT = new THREE.Vector3();
 
 export class CameraRig {
   constructor(camera, collider) {
@@ -13,6 +13,7 @@ export class CameraRig {
     this.dist = 1.1;
     this.curDist = 1.1;
     this.target = new THREE.Vector3();
+    this.smoothUp = new THREE.Vector3(0, 1, 0);
   }
 
   input(dx, dy, wheel) {
@@ -41,6 +42,10 @@ export class CameraRig {
     const g = heightAt(cam.position.x, cam.position.z);
     cam.position.y = Math.max(cam.position.y, g + 0.05);
     if (g < WATER_Y) cam.position.y = Math.max(cam.position.y, WATER_Y + 0.04);
+    // カメラの上方向をカエルの上方向へ半分だけ追随させ、壁・天井での天地のずれを和らげる
+    _upT.set(0, 1, 0).lerp(frogUp, 0.5).normalize();
+    this.smoothUp.lerp(_upT, 1 - Math.exp(-dt * 6)).normalize();
+    cam.up.copy(this.smoothUp);
     cam.lookAt(this.target);
   }
 }

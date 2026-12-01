@@ -211,7 +211,7 @@ export class FrogController {
       }
     }
 
-    const speed = (onGround ? 0.6 : 0.45) * (this.charging ? 0.25 : 1);
+    const speed = (onGround ? 0.95 : 0.65) * (this.charging ? 0.25 : 1);
     const step = _m.copy(wish).multiplyScalar(speed * dt);
     const len = step.length();
     const sub = Math.max(1, Math.ceil(len / (RADIUS * 0.3)));
@@ -284,8 +284,11 @@ export class FrogController {
   updateAir(dt) {
     const wish = this.computeWish(WORLD_UP, this.wish);
     this.vel.y -= GRAVITY * dt;
-    this.vel.addScaledVector(wish, 1.6 * dt);
+    this.vel.addScaledVector(wish, 3.2 * dt);
     this.vel.multiplyScalar(1 - 0.05 * dt);
+    // 水平速度の上限：ジャンプの勢いは残しつつ、空中で着地点を狙えるように
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    if (hs > 4.6) { const sc = 4.6 / hs; this.vel.x *= sc; this.vel.z *= sc; }
     this.anim.move = 0;
     this.anim.speed = 0;
     this.airT += dt;
