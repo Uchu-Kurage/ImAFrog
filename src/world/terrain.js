@@ -24,13 +24,13 @@ export function pondDistance(x, z) {
 export function heightAt(x, z) {
   const r = Math.hypot(x, z);
   let h = 0.8;
-  h += (fbm2(nRoll, x * 0.011, z * 0.011, 4) * 0.5 + 0.5) * 4.5 * smoothstep(22, 75, r);
+  h += (fbm2(nRoll, x * 0.011, z * 0.011, 4) * 0.5 + 0.5) * 3.2 * smoothstep(20, 38, r);
   h += fbm2(nMid, x * 0.045, z * 0.045, 3) * 0.35;
   h += nFine(x * 0.17, z * 0.17) * 0.07;
   const t = smoothstep(25, 9, pondDistance(x, z));
   h = h * (1 - t) + (-2.4 + nFine(x * 0.08, z * 0.08) * 0.3) * t;
-  const rim = smoothstep(95, 230, r);
-  h += rim * rim * 42 * (0.65 + 0.5 * (fbm2(nRim, x * 0.006, z * 0.006, 3) * 0.5 + 0.5));
+  const rim = smoothstep(36, 64, r);
+  h += rim * rim * 30 * (0.65 + 0.5 * (fbm2(nRim, x * 0.006, z * 0.006, 3) * 0.5 + 0.5));
   return h;
 }
 
@@ -51,7 +51,7 @@ function groundColor(x, z, h, ny, c) {
   c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.55);
   c.lerp(cDirt, smoothstep(0.5, 0.12, h));
   c.lerp(cMud, smoothstep(0.05, -0.6, h));
-  c.lerp(cForest, smoothstep(110, 170, r) * 0.7);
+  c.lerp(cForest, smoothstep(32, 50, r) * 0.7);
   c.lerp(cRock, smoothstep(0.82, 0.62, ny));
   return c;
 }
@@ -108,7 +108,7 @@ export function createTerrain(detail, { innerSeg = 512 } = {}) {
     const r = Math.hypot(x, z);
     let d = smoothstep(0.1, 0.4, h) * smoothstep(0.72, 0.9, ny);
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * 0.07, z * 0.07, 2));
-    d *= 1 - smoothstep(130, 170, r);
+    d *= 1 - smoothstep(30, 44, r);
     grassData[i * 4] = h;
     grassData[i * 4 + 1] = d;
     grassData[i * 4 + 2] = smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012));

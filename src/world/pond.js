@@ -221,7 +221,7 @@ function createFlowers(scene, rnd) {
   const col = new THREE.Color();
   let n = 0, tries = 0;
   while (n < count && tries++ < count * 20) {
-    const a = rnd() * Math.PI * 2, r = 22 + rnd() * 75;
+    const a = rnd() * Math.PI * 2, r = 18 + rnd() * 17;
     const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
     const hue = pal[Math.floor(rnd() * pal.length)];
     const cluster = 4 + Math.floor(rnd() * 12);

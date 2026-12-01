@@ -30,13 +30,13 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   const sunA = Math.atan2(sunDir.z, sunDir.x);
   let tries = 0;
   while (spots.length < 11 && tries++ < 4000) {
-    const a = sunA + (rnd() - 0.5) * 1.3, r = 29 + rnd() * 22;
+    const a = sunA + (rnd() - 0.5) * 1.3, r = 24 + rnd() * 13;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (ok(x, z, 8.5)) spots.push({ x, z });
   }
   tries = 0;
   while (spots.length < 18 && tries++ < 3000) {
-    const a = rnd() * Math.PI * 2, r = 30 + rnd() * 50;
+    const a = rnd() * Math.PI * 2, r = 25 + rnd() * 20;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.hypot(x, z - 26) < 9) continue;
     if (!ok(x, z, 12)) continue;
@@ -199,7 +199,7 @@ function createForest(scene, rnd) {
   let ci = 0;
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
-    const r = 95 + Math.pow(rnd(), 0.7) * 150;
+    const r = 44 + Math.pow(rnd(), 0.7) * 30;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const h = heightAt(x, z);
     const H = 7 + rnd() * 9;

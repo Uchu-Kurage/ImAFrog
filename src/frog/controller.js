@@ -174,7 +174,7 @@ export class FrogController {
 
     // 世界の外に出ない・地面の下にもぐらない
     const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > 200) this.pos.multiplyScalar(200 / r);
+    if (r > 46) this.pos.multiplyScalar(46 / r);
     const g = heightAt(this.pos.x, this.pos.z);
     if (this.pos.y < g - 0.5) { this.pos.y = g + RADIUS; this.vel.y = Math.max(0, this.vel.y); }
 

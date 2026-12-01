@@ -44,7 +44,7 @@ export class Flies {
   place(f) {
     const rnd = this.rnd;
     for (let tries = 0; tries < 200; tries++) {
-      const a = rnd() * Math.PI * 2, r = 4 + rnd() * 40;
+      const a = rnd() * Math.PI * 2, r = 4 + rnd() * 32;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const pd = pondDistance(x, z);
       const h = heightAt(x, z);

@@ -113,7 +113,7 @@ export function createRocks(scene, colliders, rockDetail) {
   tries = 0;
   let count = 0;
   while (count < 34 && tries++ < 2000) {
-    const a = rnd() * Math.PI * 2, rr = 20 + Math.pow(rnd(), 0.8) * 95;
+    const a = rnd() * Math.PI * 2, rr = 20 + Math.pow(rnd(), 0.8) * 22;
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     const pd = pondDistance(x, z);
     if (pd < 21) continue;
