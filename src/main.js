@@ -75,6 +75,31 @@ async function init() {
   su.cloudCoverage.value = 0.35;
   su.cloudDensity.value = 0.45;
   scene.add(sky);
+  // 草原の見える空はグラデーションの青空ドームに差し替える（物理空は明るすぎて白とびするため。環境光は物理空のまま）
+  if (IS_MEADOW) {
+    sky.visible = false;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1200, 24, 12),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false,
+        uniforms: { uSun: { value: SUN_DIR } },
+        vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: [
+          'varying vec3 vDir; uniform vec3 uSun;',
+          'void main(){',
+          '  vec3 d = normalize(vDir);',
+          '  vec3 col = mix(vec3(0.80, 0.87, 0.93), vec3(0.13, 0.40, 0.86), pow(max(d.y, 0.0), 0.55));',
+          '  float s = max(dot(d, uSun), 0.0);',
+          '  col += vec3(1.0, 0.95, 0.85) * (pow(s, 350.0) * 1.1 + pow(s, 18.0) * 0.10);',
+          '  gl_FragColor = vec4(col, 1.0);',
+          '}',
+        ].join('\n'),
+      })
+    );
+    dome.frustumCulled = false;
+    dome.renderOrder = -1;
+    scene.add(dome);
+  }
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
