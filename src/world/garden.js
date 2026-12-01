@@ -582,3 +582,46 @@ export function createPothos(scene, trunks, { low = false, colliders = [], clump
   scene.add(leaves);
   return { leaves: mats.length, start };
 }
+
+// ---------------------------------------------------------------- 葉のドーム（洞窟のような池）
+// 池全体を葉の天井と壁で覆い、太陽の方角だけ切れ間を残す。葉は影を落とすので、光はそこからだけ差し込む
+export function createCanopy(scene, { leafMat, leafDepth, sunDir, low = false }) {
+  const rnd = mulberry32(2718);
+  const count = low ? 1500 : 3200;
+  const R = 9.5, Hc = 6.5; // 横の半径・天井の高さ
+  const center = new THREE.Vector3(0, 0.6, 0);
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafMat, count);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3();
+  const p = new THREE.Vector3(), d = new THREE.Vector3(), col = new THREE.Color();
+  const pal = [0x8a9a78, 0x7c8e6a, 0x96a27e, 0x6f8060];
+  const gapCos = Math.cos(0.16);
+  let n = 0;
+  for (let tries = 0; n < count && tries < count * 10; tries++) {
+    // 楕円体の殻（厚み約1.6m）。床より下と、頭上の半分ほどを密に
+    d.set(rnd() * 2 - 1, rnd() * 1.2 - 0.15, rnd() * 2 - 1);
+    if (d.lengthSq() < 0.05) continue;
+    d.normalize();
+    const shell = 1 + (rnd() - 0.5) * 0.18;
+    p.set(d.x * R * shell, center.y + Math.max(0, d.y) * Hc * shell + Math.min(0, d.y) * 1.5, d.z * R * shell);
+    if (p.y < heightAt(p.x, p.z) + 0.6) continue;
+    // 太陽の方角の切れ間（縁はぎざぎざに）
+    const dir = p.clone().sub(center).normalize();
+    const ragged = (rnd() - 0.5) * 0.03;
+    if (dir.dot(sunDir) > gapCos - ragged) continue;
+    // 葉は内側を向きがちに
+    e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
+    q.setFromEuler(e);
+    const sc = 1.8 + rnd() * 1.6;
+    m.compose(p, q, s.set(sc, sc, sc));
+    mesh.setMatrixAt(n, m);
+    mesh.setColorAt(n, col.setHex(pal[Math.floor(rnd() * pal.length)]));
+    n++;
+  }
+  mesh.count = n;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.customDepthMaterial = leafDepth;
+  mesh.computeBoundingSphere();
+  scene.add(mesh);
+  return mesh;
+}

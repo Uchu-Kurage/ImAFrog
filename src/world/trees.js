@@ -196,6 +196,8 @@ export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = nul
 
   if (mushrooms) createMushrooms(scene, colliders, trunks, rnd);
   createForest(scene, rnd, forestR, fixedSpots ? 2.2 : true, leafPhoto ? { leafMat, leafDepth, barkMat, low } : null);
+  trunks.leafMat = leafMat;
+  trunks.leafDepth = leafDepth;
   return trunks;
 }
 

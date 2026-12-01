@@ -176,7 +176,8 @@ function paint(geo, photo = false) {
       const r = Math.hypot(x, z);
       const v = 0.9 + 0.2 * (nCol(x * 0.35, z * 0.35) * 0.5 + 0.5);
       const dark = 1 - 0.35 * smoothstep(5, 9, r) - 0.25 * smoothstep(0.8, 0.5, ny);
-      c.setRGB(v * dark, v * dark * (1.0 + 0.04 * nCol2(x * 0.2, z * 0.2)), v * dark * 0.97);
+      // 洞窟のような池：落ち葉の金色を抑えて、湿った苔っぽい暗い緑に寄せる
+      c.setRGB(v * dark * 0.62, v * dark * 0.74 * (1.0 + 0.04 * nCol2(x * 0.2, z * 0.2)), v * dark * 0.5);
     } else {
       groundColor(x, z, h, ny, c);
     }

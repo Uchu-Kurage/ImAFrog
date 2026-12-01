@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 export const globalUniforms = {
   uTime: { value: 0 },
-  uSunDir: { value: new THREE.Vector3(-0.42, 0.3, -0.86).normalize() },
+  uSunDir: { value: new THREE.Vector3(-0.12, 0.3, -0.95).normalize() },
 };
 export const SUN_DIR = globalUniforms.uSunDir.value;
 

@@ -13,7 +13,7 @@ import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, path
 import { createGrass } from './world/grass.js';
 import { createTrees } from './world/trees.js';
 import { loadPondPhotos, loadLeafCluster } from './photoTextures.js';
-import { createMossyRocks, createGravel, createLotus, createPothos } from './world/garden.js';
+import { createMossyRocks, createGravel, createLotus, createPothos, createCanopy } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
@@ -117,13 +117,14 @@ async function init() {
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
-  const SH = new URLSearchParams(location.search).get('map') === 'meadow' ? 15 : 8;
+  const SH = new URLSearchParams(location.search).get('map') === 'meadow' ? 15 : 11.5;
   sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 160 });
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.24));
+  const hemi = new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.24);
+  scene.add(hemi);
 
   await progress(0.12, 'テクスチャを生成しています…');
   const ground = makeGroundDetail();
@@ -134,6 +135,16 @@ async function init() {
   const MAP = new URLSearchParams(location.search).get('map') === 'meadow' ? 'meadow' : 'pond';
   setActiveMap(MAP);
   // 草原は開けていて日差しが強いので、光を少し落とす（池の設定はそのまま）
+  // 池：森の奥の洞窟のような暗い池。空からの光を落とし、切れ間から差す日差しを主役に
+  if (MAP === 'pond') {
+    scene.environmentIntensity = 0.14;
+    hemi.intensity = 0.03;
+    scene.fog.color.set(0x41503a);
+    scene.fog.density = 0.05;
+    sun.intensity = 8.0;
+    sun.color.set(0xffd9a0);
+    renderer.toneMappingExposure = 0.6;
+  }
   if (MAP === 'meadow') { sun.intensity = 2.9; sun.color.set(0xfff3e0); scene.environmentIntensity = 0.55; renderer.toneMappingExposure = 0.62; }
   if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '草原の丘を、カエルになって歩き回ろう。南の岩の間から池へ帰れる。';
   let chosenMap = MAP;
@@ -184,6 +195,7 @@ async function init() {
       spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
       forestR: [9, 22], trunkScale: 0.5,
     });
+    createCanopy(scene, { leafMat: treeTrunks.leafMat, leafDepth: treeTrunks.leafDepth, sunDir: SUN_DIR, low: LOW });
     const pothos = createPothos(scene, treeTrunks, { low: LOW, colliders, clump: { x: 0.25, z: 3.35, face: -Math.PI / 2 } });
     startLeaf = pothos.start;
 
@@ -249,7 +261,7 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: 0.5, samples: LOW ? 28 : 40 });
-  godRays.intensity = MAP === 'meadow' ? 0 : 1.4;
+  godRays.intensity = MAP === 'meadow' ? 0 : 2.2;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
