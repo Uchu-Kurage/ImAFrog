@@ -88,9 +88,9 @@ async function init() {
           'varying vec3 vDir; uniform vec3 uSun;',
           'void main(){',
           '  vec3 d = normalize(vDir);',
-          '  vec3 col = mix(vec3(0.80, 0.87, 0.93), vec3(0.13, 0.40, 0.86), pow(max(d.y, 0.0), 0.55));',
+          '  vec3 col = mix(vec3(0.76, 0.84, 0.92), vec3(0.11, 0.37, 0.88), pow(max(d.y, 0.0), 0.55));',
           '  float s = max(dot(d, uSun), 0.0);',
-          '  col += vec3(1.0, 0.95, 0.85) * (pow(s, 350.0) * 1.1 + pow(s, 18.0) * 0.10);',
+          '  col += vec3(1.0, 0.95, 0.85) * (pow(s, 350.0) * 1.1 + pow(s, 40.0) * 0.08);',
           '  gl_FragColor = vec4(col, 1.0);',
           '}',
         ].join('\n'),
@@ -182,7 +182,7 @@ async function init() {
   }
   const fx = new WaterFx(scene);
   const pollen = createPollen(LOW ? 400 : 1200);
-  scene.add(pollen.object);
+  if (MAP !== 'meadow') scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
 
   await progress(0.74, '草を生やしています…');
   const grass = createGrass(buildGrassTexture(), { count: LOW ? 70000 : 240000 });
@@ -236,7 +236,7 @@ async function init() {
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
-  composer.addPass(new ShaderPass({
+  const gradePass = new ShaderPass({
     uniforms: { tDiffuse: { value: null } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `
@@ -252,7 +252,8 @@ async function init() {
         c *= 1.0 - dot(d, d) * 0.85;
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }`,
-  }));
+  });
+  if (MAP !== 'meadow') composer.addPass(gradePass);
   // 軽量設定はMSAAなし（samples: 0）なので、最後にFXAAで輪郭のジャギを抑える
   let fxaa = null;
   if (LOW) {
