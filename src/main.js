@@ -71,7 +71,7 @@ async function init() {
   su.mieCoefficient.value = 0.004;
   su.mieDirectionalG.value = 0.8;
   su.sunPosition.value.copy(SUN_DIR);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') { su.turbidity.value = 2.2; su.rayleigh.value = 2.4; su.mieCoefficient.value = 0.002; su.cloudCoverage.value = 0.25; }
+  if (new URLSearchParams(location.search).get('map') === 'meadow') { su.turbidity.value = 1.6; su.rayleigh.value = 3.2; su.mieCoefficient.value = 0.0012; su.cloudCoverage.value = 0.1; su.cloudDensity.value = 0.3; }
   su.cloudCoverage.value = 0.35;
   su.cloudDensity.value = 0.45;
   scene.add(sky);
@@ -207,7 +207,7 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
-  godRays.intensity = MAP === 'meadow' ? 0.3 : 1.4;
+  godRays.intensity = MAP === 'meadow' ? 0 : 1.4;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
