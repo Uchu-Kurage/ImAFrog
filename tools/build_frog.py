@@ -8,6 +8,7 @@ import math
 import sys
 import os
 from mathutils import Vector, Quaternion, noise
+from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 OUT = os.path.abspath(argv[0] if argv else 'frog.glb')
@@ -87,8 +88,17 @@ mobj = bpy.data.objects.new('FrogMeta', mb)
 scene.collection.objects.link(mobj)
 
 
-def ell(c, semi, pitch=0.0, stiff=2.0):
-    e = mb.elements.new(type='ELLIPSOID')
+# 下あごは別のメタボール（別名のオブジェクトは溶け合わない）にして、上あごとの合わせ目を口にする
+jmb = bpy.data.metaballs.new('Jaw')
+jmb.resolution = mb.resolution
+jmb.render_resolution = mb.render_resolution
+jmb.threshold = mb.threshold
+jobj = bpy.data.objects.new('Jaw', jmb)
+scene.collection.objects.link(jobj)
+
+
+def ell(c, semi, pitch=0.0, stiff=2.0, meta=None):
+    e = (meta or mb).elements.new(type='ELLIPSOID')
     e.co = G(*c)
     e.radius = K / MB
     e.size_x, e.size_y, e.size_z = semi[0], semi[2], semi[1]
@@ -118,10 +128,13 @@ ell((0, -0.044, -0.035), (0.046, 0.03, 0.066), pitch=0.08)
 ell((0, -0.042, 0.012), (0.044, 0.029, 0.034))
 ell((0, -0.048, -0.086), (0.032, 0.025, 0.028))
 ell((0, -0.024, -0.068), (0.02, 0.01, 0.026))
-# 頭・口先・あご
-ell((0, -0.032, 0.05), (0.046, 0.025, 0.04))
-ell((0, -0.036, 0.083), (0.027, 0.017, 0.019))
-ell((0, -0.05, 0.054), (0.04, 0.012, 0.036))
+# 頭（上あご）と口先
+ell((0, -0.03, 0.05), (0.046, 0.021, 0.04))
+ell((0, -0.034, 0.083), (0.027, 0.014, 0.019))
+# 下あご（口の中は上あごの内側に隠れる）とのど
+ell((0, -0.05, 0.052), (0.04, 0.0105, 0.04), meta=jmb)
+ell((0, -0.048, 0.082), (0.023, 0.008, 0.017), meta=jmb)
+ell((0, -0.055, 0.03), (0.036, 0.011, 0.028), meta=jmb)
 for S in (1, -1):
     ell((S * 0.031, -0.014, 0.058), (0.016, 0.015, 0.016), stiff=2.5)  # 目の盛り上がり
 
@@ -141,16 +154,36 @@ for side in ('L', 'R'):
         cap(f['base'], tip, 0.0023, stiff=2.5)
         ell(tuple(tip), (0.0042, 0.0028, 0.0042), stiff=3)
 
-# メッシュ化 → 間引き
+# メッシュ化 → 下あごを結合 → 間引き
 dg = bpy.context.evaluated_depsgraph_get()
 me = bpy.data.meshes.new_from_object(mobj.evaluated_get(dg))
 frog = bpy.data.objects.new('Frog', me)
 scene.collection.objects.link(frog)
+jme = bpy.data.meshes.new_from_object(jobj.evaluated_get(dg))
+jaw = bpy.data.objects.new('JawMesh', jme)
+scene.collection.objects.link(jaw)
+jg = jaw.vertex_groups.new(name='jawpart')
+jg.add(list(range(len(jme.vertices))), 1.0, 'REPLACE')
 bpy.data.objects.remove(mobj)
-print('metaball verts', len(me.vertices))
+bpy.data.objects.remove(jobj)
+print('metaball verts', len(me.vertices), 'jaw', len(jme.vertices))
+# 口の中の判定用：上あご側・下あご側それぞれの形
+BVH_UP = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+BVH_JAW = BVHTree.FromPolygons([v.co.copy() for v in jme.vertices], [tuple(p.vertices) for p in jme.polygons])
 
-bpy.context.view_layer.objects.active = frog
+
+def depth_inside(bvh, co):
+    # 形の内側なら正の深さ（ゲーム単位）、外側なら負
+    loc, nor, _, dist = bvh.find_nearest(co)
+    if loc is None:
+        return -1.0
+    return (dist if (loc - co).dot(nor) > 0 else -dist) / K
+
+bpy.ops.object.select_all(action='DESELECT')
+jaw.select_set(True)
 frog.select_set(True)
+bpy.context.view_layer.objects.active = frog
+bpy.ops.object.join()
 dec = frog.modifiers.new('dec', 'DECIMATE')
 dec.ratio = min(1.0, 22000 / max(1, len(me.polygons)))
 bpy.ops.object.modifier_apply(modifier='dec')
@@ -209,11 +242,20 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+JAWG = frog.vertex_groups['jawpart'].index
+
+
+def is_jaw(v):
+    return any(g.group == JAWG and g.weight > 0.5 for g in v.groups)
+
+
+MOUTH = lin(0xc9707a)
 col = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
 me.calc_loop_triangles()
 for v in me.vertices:
     p = to_game(v.co)
     n = Vector((v.normal.x, v.normal.z, -v.normal.y))
+    jawv = is_jaw(v)
     # 手足かどうか（手足の骨からの距離）
     limb = 0.0
     for a, b, r in limb_segs:
@@ -236,10 +278,11 @@ for v in me.vertices:
         w = 0.0045 + 0.0015 * smooth(0.07, 0.03, p.z)
         c = c.lerp(STRIPE, smooth(w, w * 0.5, sd) * fade * 0.92)
         c = c.lerp(STRIPE_EDGE, smooth(0.0035, 0.0015, abs(sd - w - 0.002)) * fade * 0.5 * (1 if p.y > -0.04 else 0.4))
-    # 口の線
-    if p.z > 0.03 and abs(n.x) > 0.25 and limb < 0.3:
-        my = -0.047 + (p.z - 0.03) * 0.12
-        c = c * (1 - 0.45 * smooth(0.0016, 0.0006, abs(p.y - my)))
+    # 口の中（閉じていると相手側の内側に隠れる面）はピンク、合わせ目（唇）は少し濃く
+    if p.z > 0.0 and p.y < -0.025 and limb < 0.3:
+        d = depth_inside(BVH_UP if jawv else BVH_JAW, v.co)
+        c = c.lerp(MOUTH, smooth(0.0004, 0.0016, d))
+        c = c * (1 - 0.3 * smooth(-0.0022, -0.0004, d) * smooth(0.0008, -0.0004, d))
     # 手足：裏側と指は肌色
     c = c.lerp(LIMB_UNDER, limb * smooth(0.1, -0.5, n.y) * 0.85)
     c = c.lerp(PAD, toe * 0.9)
@@ -275,7 +318,8 @@ def bone(name, head, tail, parent=None, connect=False, deform=True):
 
 bone('body', (0, -0.07, -0.09), (0, -0.035, 0.02))
 bone('head', (0, -0.03, 0.025), (0, -0.03, 0.095), 'body')
-bone('throat', (0, -0.056, 0.035), (0, -0.056, 0.075), 'head')
+bone('jaw', (0, -0.044, 0.018), (0, -0.048, 0.095), 'head')
+bone('throat', (0, -0.056, 0.035), (0, -0.056, 0.075), 'jaw')
 for side in ('L', 'R'):
     h = chains['hind' + side]
     bone('thigh.' + side, h['hip'], h['knee'], 'body')
@@ -297,8 +341,33 @@ frog.select_set(True)
 arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-empty_groups = [vg.name for vg in frog.vertex_groups]
-print('vertex groups', len(empty_groups))
+# 下あごは jaw（と、のどの鳴き袋は throat）だけで動かす。上側からは jaw/throat を外す
+VG = frog.vertex_groups
+JAW, THR = VG['jaw'], VG['throat']
+TC = V(0, -0.06, 0.035)
+for v in frog.data.vertices:
+    jawv = is_jaw(v)
+    p = to_game(v.co)
+    n = Vector((v.normal.x, v.normal.z, -v.normal.y))
+    if jawv:
+        for g in list(v.groups):
+            if g.group != JAWG:
+                VG[g.group].remove([v.index])
+        tw = smooth(0.034, 0.012, (p - TC).length) * smooth(0.3, -0.4, n.y)
+        JAW.add([v.index], 1 - tw, 'REPLACE')
+        if tw > 0.001:
+            THR.add([v.index], tw, 'REPLACE')
+    else:
+        # 上側に付いていた jaw/throat の重みは頭へ移す（重みゼロの頂点を作らない）
+        moved = sum(g.weight for g in v.groups if g.group in (JAW.index, THR.index))
+        for g in (JAW, THR):
+            g.remove([v.index])
+        if moved > 0:
+            VG['head'].add([v.index], moved, 'ADD')
+        if not any(g.weight > 0 and VG[g.group].name != 'jawpart' for g in v.groups):
+            VG['head' if p.z > 0.0 else 'body'].add([v.index], 1.0, 'REPLACE')
+VG.remove(VG['jawpart'])
+print('vertex groups', len(VG))
 
 # 実寸へ縮める
 arm.scale = (1 / K, 1 / K, 1 / K)  # 子のメッシュも一緒に縮む

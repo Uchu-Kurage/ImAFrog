@@ -169,6 +169,8 @@ export class FrogModel {
     this.s = { ground: 1, wall: 0, move: 0, crouch: 0, squash: 0, pitch: 0.2, roll: 0, lift: 0 };
     this.sac = 0;
     this.gulp = 1;
+    this.jawOpen = 0;
+    this._tgPrev = -1;
     this.blinkT = 2 + Math.random() * 3;
     this.blink = 0;
     this.headYaw = 0;
@@ -229,7 +231,14 @@ export class FrogModel {
     const S = new THREE.Matrix4().makeTranslation(c.x, c.y - 0.006 * sac, c.z)
       .multiply(_m2.makeScale(g + 1.5 * sac, g + 2.2 * sac, g + 1.0 * sac))
       .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
-    this.setBone('throat', H.clone().multiply(S).multiply(this.rest.throat.M));
+    // 下あご：ちょうつがいを中心に開く（のどの骨は下あごに付いている）
+    const hg = this.rest.jaw.pos;
+    const J = H.clone()
+      .multiply(new THREE.Matrix4().makeTranslation(hg.x, hg.y, hg.z))
+      .multiply(new THREE.Matrix4().makeRotationX(this.jawOpen))
+      .multiply(new THREE.Matrix4().makeTranslation(-hg.x, -hg.y, -hg.z));
+    this.setBone('jaw', J.clone().multiply(this.rest.jaw.M));
+    this.setBone('throat', J.multiply(S).multiply(this.rest.throat.M));
   }
 
   // a: コントローラーの anim（state, wall, move, crouch, squash, vel, airT, vy, kick, croak, tongue, look）
@@ -275,6 +284,17 @@ export class FrogModel {
     // 鳴き袋：呼吸でかすかに、鳴くと2回大きく
     this.gulp = 1 + Math.pow(Math.max(0, Math.sin(this.t * 3.1)), 4) * 0.12;
     this.sac = sac;
+
+    // 口：舌をのばす間だけ大きく開く。飲み込むときは目をつぶる（目玉を押し下げて飲み込む）
+    const tg = a.tongue;
+    let open = 0;
+    if (tg && tg.t >= 0) {
+      const t = tg.t;
+      open = 0.45 * (t < 0.12 ? t / 0.12 : t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25);
+    }
+    this.jawOpen += (open - this.jawOpen) * k(open > this.jawOpen ? 60 : 25);
+    if (tg && this._tgPrev >= 0 && tg.t < 0 && tg.caught) { this.blink = 1; this.blinkT = Math.max(this.blinkT, 1.5); }
+    this._tgPrev = tg ? tg.t : -1;
 
     this.root.updateMatrixWorld(true);
     this.updateHead(dt, a, k);
