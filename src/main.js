@@ -42,6 +42,7 @@ async function progress(p, text) {
 
 async function init() {
   patchFog(SUN_DIR);
+  if (new URLSearchParams(location.search).get('map') === 'meadow') SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
   // --- レンダラー ---
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const pixelRatio = Math.min(devicePixelRatio, LOW ? 1.25 : 1.5);
@@ -69,6 +70,7 @@ async function init() {
   su.mieCoefficient.value = 0.004;
   su.mieDirectionalG.value = 0.8;
   su.sunPosition.value.copy(SUN_DIR);
+  if (new URLSearchParams(location.search).get('map') === 'meadow') { su.turbidity.value = 2.2; su.rayleigh.value = 2.4; su.mieCoefficient.value = 0.002; su.cloudCoverage.value = 0.25; }
   su.cloudCoverage.value = 0.35;
   su.cloudDensity.value = 0.45;
   scene.add(sky);
@@ -85,7 +87,7 @@ async function init() {
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog.density = 0.0065;
+  if (new URLSearchParams(location.search).get('map') === 'meadow') { scene.fog.color.set(0xc3d9ea); scene.fog.density = 0.0075; }
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
@@ -106,7 +108,7 @@ async function init() {
   const MAP = new URLSearchParams(location.search).get('map') === 'meadow' ? 'meadow' : 'pond';
   setActiveMap(MAP);
   // 草原は開けていて日差しが強いので、光を少し落とす（池の設定はそのまま）
-  if (MAP === 'meadow') { sun.intensity = 2.9; scene.environmentIntensity = 0.55; renderer.toneMappingExposure = 0.62; }
+  if (MAP === 'meadow') { sun.intensity = 2.9; sun.color.set(0xfff3e0); scene.environmentIntensity = 0.55; renderer.toneMappingExposure = 0.62; }
   if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '草原の丘を、カエルになって歩き回ろう。南の岩の間から池へ帰れる。';
   let chosenMap = MAP;
   document.querySelectorAll('.map-btn').forEach((b) => {
@@ -204,7 +206,7 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
-  godRays.intensity = MAP === 'meadow' ? 0.8 : 1.4;
+  godRays.intensity = MAP === 'meadow' ? 0.45 : 1.4;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光

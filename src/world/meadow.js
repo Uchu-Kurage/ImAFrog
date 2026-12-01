@@ -85,7 +85,7 @@ function createMountains(scene, rnd) {
   const mat2 = new THREE.MeshStandardMaterial({ color: 0x5f7a6e, roughness: 1, flatShading: true });
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2 + (rnd() - 0.5) * 0.3;
-    const r = 175 + rnd() * 70;
+    const r = 148 + rnd() * 52;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const h = 42 + rnd() * 42, w = 45 + rnd() * 55;
     const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 5 + Math.floor(rnd() * 3)), rnd() < 0.5 ? mat : mat2);
