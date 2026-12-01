@@ -10,6 +10,8 @@ export function setupTouch(input) {
     <button class="tbtn" id="btn-jump" aria-label="ジャンプ">ジャンプ</button>
     <button class="tbtn small" id="btn-hop" aria-label="ぴょんぴょん">ぴょん</button>
     <button class="tbtn small" id="btn-release" aria-label="手を離す">離す</button>
+    <button class="tbtn small" id="btn-tongue" aria-label="舌">舌</button>
+    <button class="tbtn tiny" id="btn-croak" aria-label="鳴く">鳴</button>
     <button class="tbtn tiny" id="btn-respawn" aria-label="スタートに戻る">↺</button>
   `;
   document.body.appendChild(root);
@@ -104,6 +106,12 @@ export function setupTouch(input) {
     if (input.virtual.has('ShiftLeft')) { input.release('ShiftLeft'); hop.classList.remove('on'); }
     else { input.press('ShiftLeft'); hop.classList.add('on'); }
   });
+
+  const tap = (id, code) => root.querySelector(id).addEventListener('pointerdown', (e) => {
+    e.preventDefault(); input.press(code); setTimeout(() => input.release(code), 50);
+  });
+  tap('#btn-tongue', 'KeyE');
+  tap('#btn-croak', 'KeyQ');
 
   const respawn = root.querySelector('#btn-respawn');
   respawn.addEventListener('pointerdown', (e) => { e.preventDefault(); input.press('KeyR'); setTimeout(() => input.release('KeyR'), 50); });

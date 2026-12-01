@@ -21,6 +21,8 @@ import { FrogController } from './frog/controller.js';
 import { CameraRig } from './camera.js';
 import { Input, IS_TOUCH } from './input.js';
 import { setupTouch } from './touch.js';
+import { Flies } from './world/flies.js';
+import { Sfx } from './audio.js';
 
 const params = new URLSearchParams(location.search);
 // スマホは自動で軽量設定（?q=high / ?q=low で上書き）
@@ -129,6 +131,22 @@ async function init() {
   const frogModel = new FrogModel();
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
+  const flies = new Flies(scene, { count: LOW ? 28 : 44 });
+  frog.flies = flies;
+  const sfx = new Sfx();
+  frog.onEvent = (type, v) => {
+    if (type === 'croak') sfx.croak();
+    else if (type === 'tongue') sfx.tongue();
+    else if (type === 'gulp') sfx.gulp();
+    else if (type === 'splash') sfx.splash(v);
+    else if (type === 'land') sfx.land(v);
+    else if (type === 'catch') {
+      const el = $('bugs');
+      el.textContent = `虫 ${v} 匹`;
+      el.classList.add('show', 'pop');
+      setTimeout(() => el.classList.remove('pop'), 250);
+    }
+  };
   frog.respawn(0, 25.5, new THREE.Vector3(0, 0, -1));
   const rig = new CameraRig(camera, collider);
   rig.snap(frog.pos);
@@ -188,13 +206,16 @@ async function init() {
       <li><kbd>右側をドラッグ</kbd><span>視点 ／ 2本指ピンチで距離</span></li>
       <li><kbd>ジャンプ</kbd><span>長押しで溜めジャンプ</span></li>
       <li><kbd>ぴょん</kbd><span>オンでぴょんぴょん跳ねて移動</span></li>
-      <li><kbd>離す</kbd><span>壁から手を離す</span></li>`;
+      <li><kbd>離す</kbd><span>壁から手を離す</span></li>
+      <li><kbd>舌</kbd><span>舌をのばして虫を捕まえる</span></li>
+      <li><kbd>鳴く</kbd><span>ケロケロ鳴く</span></li>`;
     $('start-cta').textContent = 'タップしてスタート';
   }
   $('start').classList.remove('hidden');
   let started = false;
   $('start').addEventListener('click', () => {
     started = true;
+    sfx.init();
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (IS_TOUCH) {
@@ -208,7 +229,7 @@ async function init() {
   const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
   const helpEl = $('help'), statusEl = $('status');
 
-  window.__game = { frog, rig, camera, scene, renderer };
+  window.__game = { frog, rig, camera, scene, renderer, heightAt };
 
   // --- ループ ---
   let last = performance.now();
@@ -230,6 +251,7 @@ async function init() {
       rig.input(input.mouseDX, input.mouseDY, input.wheel);
       frog.update(dt);
       if (input.pressed('KeyH')) helpEl.classList.toggle('hidden');
+      if (input.pressed('KeyM')) sfx.toggleMute();
     }
     frogModel.root.position.copy(frog.pos);
     frogModel.root.quaternion.copy(frog.quat);
@@ -252,12 +274,20 @@ async function init() {
     pollen.update(camera.position, renderer.getPixelRatio() * innerHeight / 900 * 2.5);
     su.time.value += dt;
     fx.update(dt);
+    flies.update(dt, frog.pos);
     // カメラ近くの葉先からときどき雫が落ちる
     dripTimer -= dt;
     if (dripTimer <= 0 && plants.drips.length) {
       dripTimer = 0.25 + Math.random() * 0.6;
       const near = plants.drips.filter((p) => p.distanceToSquared(camera.position) < 225);
-      if (near.length) fx.drip(near[Math.floor(Math.random() * near.length)]);
+      if (near.length) {
+        const p = near[Math.floor(Math.random() * near.length)];
+        fx.drip(p);
+        // 水面に落ちたころに小さな音
+        if (p.y > WATER_Y && heightAt(p.x, p.z) < WATER_Y && p.distanceTo(camera.position) < 6) {
+          setTimeout(() => sfx.drip(), Math.sqrt((2 * (p.y - WATER_Y)) / 9.8) * 1000);
+        }
+      }
     }
 
     // 接地影

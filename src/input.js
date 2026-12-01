@@ -23,6 +23,7 @@ export class Input {
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
+    addEventListener('mousedown', (e) => { if (this.locked && e.button === 0) this.justPressed.add('Mouse0'); });
     addEventListener('wheel', (e) => { this.wheel += e.deltaY; }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === dom;
