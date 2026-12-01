@@ -29,17 +29,17 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   // 太陽の方角に森をつくり、木漏れ日が池に差し込むようにする
   const sunA = Math.atan2(sunDir.z, sunDir.x);
   let tries = 0;
-  while (spots.length < 15 && tries++ < 6000) {
+  while (spots.length < 12 && tries++ < 6000) {
     const a = sunA + (rnd() - 0.5) * 1.3, r = 13 + rnd() * 7;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (ok(x, z, 6.5)) spots.push({ x, z });
+    if (ok(x, z, 8.5)) spots.push({ x, z });
   }
   tries = 0;
-  while (spots.length < 30 && tries++ < 6000) {
+  while (spots.length < 22 && tries++ < 6000) {
     const a = rnd() * Math.PI * 2, r = 13 + rnd() * 10;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.hypot(x, z - 13) < 5) continue;
-    if (!ok(x, z, 8.5)) continue;
+    if (!ok(x, z, 11)) continue;
     spots.push({ x, z });
   }
 
@@ -58,7 +58,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
       tmpP.multiplyScalar(radius).add(center);
       tmpE.set(rnd() * Math.PI * 2, rnd() * Math.PI * 2, rnd() * Math.PI * 2);
       tmpQ.setFromEuler(tmpE);
-      const s = 1.1 + rnd() * 0.7;
+      const s = 1.3 + rnd() * 0.9;
       tmpS.set(s, s, s);
       leafMatrices.push(tmpM.compose(tmpP, tmpQ, tmpS).clone());
       leafColors.push(new THREE.Color(leafPalette[Math.floor(rnd() * leafPalette.length)]));
@@ -67,10 +67,10 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
 
   const trunks = [];
   for (const { x, z } of spots) {
-    const H = 12 + rnd() * 6;
-    const R = 0.5 + rnd() * 0.35;
+    const H = 20 + rnd() * 10;
+    const R = 0.85 + rnd() * 0.55;
     const ph = rnd() * 10, ph2 = rnd() * 10;
-    const lx = (rnd() - 0.5) * 1.6, lz = (rnd() - 0.5) * 1.6;
+    const lx = (rnd() - 0.5) * 2.4, lz = (rnd() - 0.5) * 2.4;
     const base = heightAt(x, z) - 0.6;
     const trunkPath = (t, out) => out.set(
       x + Math.sin(t * 2.3 + ph) * 0.35 * t + lx * t * t,
@@ -87,14 +87,14 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
     const parts = [tubeGeometry(trunkPath, trunkRadius, { lenSegs: 56, radSegs: 36, uRepeat: Math.round(R * 6), vScale: 0.6 })];
 
     // 枝
-    const nb = 4 + Math.floor(rnd() * 3);
+    const nb = 5 + Math.floor(rnd() * 3);
     const start = new THREE.Vector3(), dir = new THREE.Vector3(), end = new THREE.Vector3();
     for (let b = 0; b < nb; b++) {
       const t0 = 0.38 + (b / nb) * 0.45 + rnd() * 0.05;
       trunkPath(t0, start);
       const a = rnd() * Math.PI * 2;
       dir.set(Math.cos(a), 0.45 + rnd() * 0.6, Math.sin(a)).normalize();
-      const L = 3.5 + rnd() * 3;
+      const L = 5.5 + rnd() * 4;
       const br = R * (1 - 0.6 * t0) * 0.42;
       const s0 = start.clone(), d0 = dir.clone();
       const droop = 0.4 + rnd() * 0.6;
@@ -102,12 +102,12 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
       const rad = (t) => br * (1 - 0.72 * t);
       parts.push(tubeGeometry(path, rad, { lenSegs: 16, radSegs: 14, uRepeat: 2, vScale: 0.6 }));
       path(1, end);
-      addCluster(end, 2.0 + rnd() * 0.8, 340);
+      addCluster(end, 3.0 + rnd() * 1.2, 420);
       path(0.6, end);
-      addCluster(end, 1.5, 160);
+      addCluster(end, 2.2, 200);
     }
     trunkPath(1, end);
-    addCluster(end.add(tmpP.set(0, 0.8, 0)), 2.8, 520);
+    addCluster(end.add(tmpP.set(0, 0.8, 0)), 4.2, 640);
 
     const geo = mergeGeometries(parts);
     const mesh = new THREE.Mesh(geo, barkMat);
@@ -202,7 +202,7 @@ function createForest(scene, rnd) {
     const r = 18 + Math.pow(rnd(), 0.7) * 10;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const h = heightAt(x, z);
-    const H = 7 + rnd() * 9;
+    const H = 15 + rnd() * 11;
     q.identity();
     trunks.setMatrixAt(i, m.compose(v.set(x, h - 0.5, z), q, s.set(1 + H * 0.05, H * 0.75, 1 + H * 0.05)));
     for (let k = 0; k < 3; k++) {
