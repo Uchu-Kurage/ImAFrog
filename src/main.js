@@ -88,7 +88,7 @@ async function init() {
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') { scene.fog.color.set(0xc3d9ea); scene.fog.density = 0.0045; }
+  if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog = null; // 草原に霧は不要
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
