@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../noise.js';
 import { makeGoldEyeTexture, makeSkinDetail } from '../textures.js';
+import { WATER_Y } from '../world/terrain.js';
 
 const _d = new THREE.Vector3(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -90,6 +91,18 @@ export class FrogModel {
       vertexColors: true, roughness: 0.32, normalMap: detail, normalScale: new THREE.Vector2(0.35, 0.35),
       clearcoat: 0.85, clearcoatRoughness: 0.1, sheen: 0.12, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xf4ffe0), envMapIntensity: 0.8,
     });
+    // 水面より下の皮膚は水の色で暗く沈ませる（体に喫水線が見える）
+    skinned.material.onBeforeCompile = (shader) => {
+      shader.uniforms.uWaterY = { value: WATER_Y };
+      shader.vertexShader = 'varying float vWY;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        vWY = (modelMatrix * vec4(transformed, 1.0)).y;`);
+      shader.fragmentShader = 'uniform float uWaterY;\nvarying float vWY;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float under = smoothstep(0.0, 0.005, uWaterY - vWY);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.38, 0.47, 0.36), under);
+        }`);
+    };
+    skinned.material.customProgramCacheKey = () => 'frogskin-water';
     skinned.castShadow = true;
     skinned.receiveShadow = true;
     skinned.frustumCulled = false;

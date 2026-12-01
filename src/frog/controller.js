@@ -6,7 +6,8 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const GRAVITY = 9;
 const RADIUS = 0.015;
 const GROUND_NY = 0.6;      // これより上向きの面は「地面」（スタミナ消費なし）
-const SWIM_Y = WATER_Y + 0.02;
+// 泳ぐときの中心の高さ：背中が水面ぎりぎりで、目と頭のてっぺんだけが水から出る
+const SWIM_Y = WATER_Y + 0.0022;
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Vector3();
 const _camF = new THREE.Vector3(), _camU = new THREE.Vector3(), _camR = new THREE.Vector3();
@@ -260,7 +261,7 @@ export class FrogController {
     }
 
     // 水に入った
-    if (this.pos.y < WATER_Y - 0.02 && heightAt(this.pos.x, this.pos.z) < WATER_Y) this.enterSwim(false);
+    if (this.pos.y < WATER_Y - 0.006 && heightAt(this.pos.x, this.pos.z) < WATER_Y) this.enterSwim(false);
   }
 
   // 面に吸着させる。面が見つからなければ false
@@ -328,7 +329,7 @@ export class FrogController {
           this.vel.multiplyScalar(0.97);
         }
       }
-      if (this.pos.y < SWIM_Y - 0.02 && heightAt(this.pos.x, this.pos.z) < WATER_Y - 0.05) {
+      if (this.pos.y < SWIM_Y - 0.006 && heightAt(this.pos.x, this.pos.z) < WATER_Y - 0.012) {
         this.enterSwim(this.vel.y < -1.5);
         return;
       }
@@ -341,6 +342,12 @@ export class FrogController {
     const moving = wish.lengthSq() > 0.01;
     const sprint = inp.down('ShiftLeft') || inp.down('ShiftRight');
     this.vel.y += ((SWIM_Y - this.pos.y) * 60 - this.vel.y * 9) * dt;
+    // 浮いているだけでも、体のまわりに小さな波紋がときどき広がる
+    this.rippleTimer -= dt;
+    if (this.rippleTimer <= 0) {
+      this.fx.ripple(this.pos.x, this.pos.z, 0.05, 0.55, 1.6);
+      this.rippleTimer = 1.1 + Math.random() * 0.8;
+    }
     // 平泳ぎ：キックで加速し、あとは水の抵抗で滑走
     const drag = Math.exp(-dt * 1.7);
     this.vel.x *= drag;
@@ -352,6 +359,7 @@ export class FrogController {
       this.vel.x += wish.x * imp;
       this.vel.z += wish.z * imp;
       this.fx.ripple(this.pos.x - wish.x * 0.03, this.pos.z - wish.z * 0.03, 0.15, 0.9, 1.5);
+      this.rippleTimer = 0.9;
     } else if (moving) {
       // 滑走中も少しだけ向きを変えられる
       this.vel.x += wish.x * 0.15 * dt;
@@ -369,7 +377,7 @@ export class FrogController {
       if (d < 1e-5) this.collider.faceNormal(res.faceIndex, _n); else _n.divideScalar(d);
       this.pos.copy(res.point).addScaledVector(_n, RADIUS);
       const vn = this.vel.dot(_n);
-      const shore = _n.y > 0.5 && res.point.y > WATER_Y - 0.03;
+      const shore = _n.y > 0.5 && res.point.y > WATER_Y - 0.016;
       const climb = _n.y <= 0.5 && _n.y > -0.2 && this.stamina > 0.2 && vn < 0 && moving;
       if (shore || climb) { this.attach(_n, 0); return; }
       if (vn < 0) this.vel.addScaledVector(_n, -vn);
