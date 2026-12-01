@@ -221,25 +221,6 @@ export function createPlants(scene, colliders, { low = false } = {}) {
   });
   scene.add(drops);
 
-  // 北の出口の上に葉の天井：まぶしい直射を木漏れ日に変える
-  {
-    const parts = [];
-    const canopySpots = [[-1.5, -16.5, 6.2], [1.8, -19.5, 7.2], [-1.2, -22.5, 6.6], [1.5, -25.5, 7.6], [0, -17.5, 8.4], [0.5, -21, 8.8], [-0.5, -24.5, 8.2]];
-    for (const [cx, cz, cy] of canopySpots) {
-      for (let i = 0; i < 6; i++) {
-        const s = 2.2 + rnd() * 1.8;
-        const g = new THREE.PlaneGeometry(s, s * (0.75 + rnd() * 0.3));
-        g.rotateX(-Math.PI / 2 + (rnd() - 0.5) * 0.9);
-        g.rotateY(rnd() * Math.PI);
-        g.translate(cx + (rnd() - 0.5) * 3.2, cy + (rnd() - 0.5) * 1.1, cz + (rnd() - 0.5) * 3.2);
-        parts.push(g);
-      }
-    }
-    const canopy = new THREE.Mesh(mergeGeometries(parts), bladeMat);
-    canopy.castShadow = true;
-    scene.add(canopy);
-  }
-
   createMoss(scene, colliders, rnd, low);
 
   // ぶら下がる雫の位置（落ちて波紋をつくる演出用）
