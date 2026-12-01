@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -46,7 +45,7 @@ async function init() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.62;
+  renderer.toneMappingExposure = 0.75;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('app').appendChild(renderer.domElement);
@@ -81,10 +80,10 @@ async function init() {
   }
   envScene.add(envSky);
   scene.environment = pmrem.fromScene(envScene).texture;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.015);
 
-  const sun = new THREE.DirectionalLight(0xffcf94, 3.4);
+  const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
   const SH = 15;
   sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
@@ -92,7 +91,7 @@ async function init() {
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.18));
+  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.24));
 
   await progress(0.12, 'テクスチャを生成しています…');
   const ground = makeGroundDetail();
@@ -130,7 +129,7 @@ async function init() {
 
   await progress(0.94, 'カエルを起こしています…');
   const input = new Input(renderer.domElement);
-  const frogModel = new FrogModel(await new GLTFLoader().loadAsync('./models/frog.glb'));
+  const frogModel = new FrogModel();
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
@@ -241,7 +240,7 @@ async function init() {
   const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
   const helpEl = $('help'), statusEl = $('status');
 
-  window.__game = { frog, frogModel, rig, camera, scene, renderer, heightAt };
+  window.__game = { frog, rig, camera, scene, renderer, heightAt };
 
   // --- ループ ---
   let last = performance.now();
