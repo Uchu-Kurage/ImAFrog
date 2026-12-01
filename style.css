@@ -162,14 +162,25 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
 .is-touch #charge { bottom: calc(140px + env(safe-area-inset-bottom)); }
 
 /* 捕まえた虫の数 */
+#minimap {
+  position: absolute; top: 14px; right: 14px;
+  width: 132px; height: 132px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  opacity: 0.92;
+}
+@media (max-width: 640px) {
+  #minimap { width: 96px; height: 96px; top: 10px; right: 10px; }
+}
 #bugs {
-  position: absolute; right: calc(20px + env(safe-area-inset-right)); top: calc(18px + env(safe-area-inset-top));
+  position: absolute; right: calc(20px + env(safe-area-inset-right)); top: calc(158px + env(safe-area-inset-top));
   padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 700;
   background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   opacity: 0; transition: opacity 0.4s, transform 0.2s;
 }
 #bugs.show { opacity: 1; }
 #bugs.pop { transform: scale(1.18); }
-.is-touch #bugs { right: calc(118px + env(safe-area-inset-right)); }
+.is-touch #bugs { right: calc(118px + env(safe-area-inset-right)); top: calc(18px + env(safe-area-inset-top)); }
 #btn-tongue { right: calc(150px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); }
 #btn-croak { right: calc(64px + env(safe-area-inset-right)) !important; }

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -16,6 +15,7 @@ import { createTrees } from './world/trees.js';
 import { createPlants } from './world/plants.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater, createPondLife } from './world/pond.js';
+import { createMinimap } from './minimap.js';
 import { createPollen, WaterFx } from './world/fx.js';
 import { Collider } from './collision.js';
 import { FrogModel } from './frog/model.js';
@@ -111,12 +111,13 @@ async function init() {
   const rocks = createRocks(scene, colliders, rockDetail);
 
   await progress(0.55, '木を育てています…');
-  createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW });
+  const treeTrunks = createTrees(scene, colliders, { bark, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW });
   const plants = createPlants(scene, colliders, { low: LOW });
 
   await progress(0.66, '池をつくっています…');
   const water = createWater(scene, waterNormals, LOW ? 384 : 768);
-  createPondLife(scene, colliders, makePadTexture(), bark);
+  const pondLife = createPondLife(scene, colliders, makePadTexture(), bark);
+  const minimap = createMinimap(document.getElementById('minimap'), { trees: treeTrunks, rocks, pads: pondLife.pads, log: pondLife.log });
   const fx = new WaterFx(scene);
   const pollen = createPollen(LOW ? 400 : 1200);
   scene.add(pollen.object);
@@ -130,7 +131,7 @@ async function init() {
 
   await progress(0.94, 'カエルを起こしています…');
   const input = new Input(renderer.domElement);
-  const frogModel = new FrogModel(await new GLTFLoader().loadAsync('./models/frog.glb'));
+  const frogModel = new FrogModel();
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
@@ -241,7 +242,7 @@ async function init() {
   const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
   const helpEl = $('help'), statusEl = $('status');
 
-  window.__game = { frog, frogModel, rig, camera, scene, renderer, heightAt };
+  window.__game = { frog, rig, camera, scene, renderer, heightAt };
 
   // --- ループ ---
   let last = performance.now();
@@ -268,6 +269,7 @@ async function init() {
     frogModel.root.position.copy(frog.pos);
     frogModel.root.quaternion.copy(frog.quat);
     frogModel.update(dt, frog.anim);
+    minimap.update(frog.pos, frog.fwd, flies.flies);
     rig.update(dt, frog.pos, frog.up);
 
     // 影カメラをカエルに追従（テクセル単位でスナップしてチラつき防止）

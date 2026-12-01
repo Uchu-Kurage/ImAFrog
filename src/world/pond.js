@@ -125,9 +125,9 @@ export function createPondLife(scene, colliders, padTex, bark) {
   }
 
   createReeds(scene, rnd);
-  createLog(scene, colliders, rnd, bark);
+  const log = createLog(scene, colliders, rnd, bark);
   createFlowers(scene, rnd);
-  return pads;
+  return { pads, log };
 }
 
 function createReeds(scene, rnd) {
@@ -202,7 +202,7 @@ function createLog(scene, colliders, rnd, bark) {
   scene.add(mesh);
   colliders.push(mesh);
   stampGrass(p0.x, p0.z, 1.2, 0.3);
-  return mesh;
+  return { p0, p1 };
 }
 
 function createFlowers(scene, rnd) {
