@@ -50,4 +50,5 @@ npm run dev      # http://localhost:5173 を開く
 ## 素材のクレジット
 
 池のマップの地面・砂利・小道・池の底・樹皮・岩肌には、[Poly Haven](https://polyhaven.com/) の CC0 素材を使っています（`public/textures/`）。
+池を囲む岩は 3D スキャンモデル rock_moss_set_01 / 02（Poly Haven, CC0）を `tools/build_rocks.py` で軽くしたもの（`public/models/rocks.glb`）。
 forest_leaves_02 / forest_ground_04 / mossy_rock（Rob Tuytel）、ganges_river_pebbles（Amal Kumar）、mud_forest（eye-candy.xyz）、bark_willow_02（Charlotte Baglioni）。

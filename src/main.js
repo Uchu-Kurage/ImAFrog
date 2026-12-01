@@ -174,7 +174,8 @@ async function init() {
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
     await progress(0.42, '苔むした岩を置いています…');
-    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock);
+    const scannedRocks = (await new GLTFLoader().loadAsync('./models/rocks.glb')).scene;
+    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock, scannedRocks);
     createGravel(scene, { low: LOW });
 
     await progress(0.55, '木を育てています…');

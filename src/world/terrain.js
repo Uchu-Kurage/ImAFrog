@@ -189,7 +189,7 @@ function paint(geo, photo = false) {
 // 写真素材の地面：林床・砂利・小道・泥を、高さ（明るさ）でなじませて混ぜる
 function photoGroundMaterial(ph) {
   const L = [ph.ground, ph.gravel, ph.path, ph.mud];
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.55 });
   mat.onBeforeCompile = (shader) => {
     L.forEach((l, i) => {
       shader.uniforms['tC' + i] = { value: l.colorRough };
@@ -219,6 +219,7 @@ function photoGroundMaterial(ph) {
         vec2 uvA = wp * uTile.x, uvB = ROT * (wp * uTile.x * 0.71) + 0.37;
         vec4 c0 = mix(texture2D(tC0, uvA), texture2D(tC0, uvB), nmix);
         vec4 c1 = texture2D(tC1, wp * uTile.y);
+        c1.rgb *= 0.72;
         vec4 c2 = texture2D(tC2, wp * uTile.z);
         vec4 c3 = texture2D(tC3, wp * uTile.w);
         vec4 sw = vec4(max(0.0, 1.0 - vSplat.x - vSplat.y - vSplat.z), vSplat);
@@ -228,8 +229,10 @@ function photoGroundMaterial(ph) {
         sw /= max(dot(sw, vec4(1.0)), 1e-4);
         vec4 sc = c0 * sw.x + c1 * sw.y + c2 * sw.z + c3 * sw.w;
         diffuseColor.rgb *= sc.rgb;
+        // 水際は濡れて暗く
+        diffuseColor.rgb *= mix(1.0, 0.55, smoothstep(0.06, 0.0, vPW.y));
         float splatRough = sc.a;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * mix(0.55, 1.0, splatRough);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * mix(0.82, 1.0, splatRough);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 nA = texture2D(tN0, uvA).xyz * 2.0 - 1.0;

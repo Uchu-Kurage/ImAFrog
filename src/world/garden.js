@@ -11,7 +11,7 @@ import { heightAt, pondDistance, stampGrass, gravelFactor, WATER_Y } from './ter
 const UP = new THREE.Vector3(0, 1, 0);
 
 // ---------------------------------------------------------------- 苔むした岩
-export function createMossyRocks(scene, colliders, rockDetail, photo = null) {
+export function createMossyRocks(scene, colliders, rockDetail, photo = null, scanned = null) {
   const rnd = mulberry32(31);
   const mat = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.92, sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x9fd060),
@@ -19,7 +19,38 @@ export function createMossyRocks(scene, colliders, rockDetail, photo = null) {
   if (photo) patchMaterial(mat, 'mossrock-photo', photoTriplanarPatch({ tex: photo, size: 1.2, keepVertexColor: 0.35, strength: 0.9 }));
   else patchMaterial(mat, 'mossrock-tri', triplanarPatch({ map: rockDetail.map, normal: rockDetail.normal, scale: 3.0, strength: 0.7, colorAmount: 0.6 }));
   const rocks = [];
+  // スキャンした岩（tools/build_rocks.py）があれば、それを縮めて使う。平たい岩（set2）を多めに
+  const variants = [];
+  if (scanned) {
+    scanned.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.computeBoundingBox();
+      const s = new THREE.Vector3();
+      o.geometry.boundingBox.getSize(s);
+      o.material.envMapIntensity = 0.8;
+      variants.push({ geo: o.geometry, mat: o.material, size: s, flat: s.y / Math.max(s.x, s.z) < 0.6 });
+    });
+  }
+  const placeScanned = (x, z, w, h, d, sink) => {
+    const pool = variants.filter((v) => (h / w < 0.55) === v.flat);
+    const v = (pool.length ? pool : variants)[Math.floor(rnd() * (pool.length || variants.length))];
+    let sc = w / Math.max(v.size.x, v.size.z);
+    if (v.size.y * sc > h * 1.5) sc = (h * 1.5) / v.size.y;
+    const mesh = new THREE.Mesh(v.geo, v.mat);
+    mesh.scale.setScalar(sc);
+    mesh.rotation.set((rnd() - 0.5) * 0.15, rnd() * 6.28, (rnd() - 0.5) * 0.15);
+    const fx = v.size.x * sc * 0.4, fz = v.size.z * sc * 0.4;
+    const g0 = Math.min(heightAt(x - fx, z), heightAt(x + fx, z), heightAt(x, z - fz), heightAt(x, z + fz));
+    mesh.position.set(x, g0 - sink - v.size.y * sc * 0.12, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    mesh.updateMatrixWorld(true);
+    colliders.push(mesh);
+    stampGrass(x, z, Math.max(fx, fz) * 1.5, 0.2);
+    rocks.push({ x, z, r: Math.max(fx, fz) * 1.25, mesh });
+  };
   const place = (x, z, w, h, d, sink, moss) => {
+    if (variants.length) return placeScanned(x, z, w, h, d, sink);
     const g0 = Math.min(heightAt(x - w * 0.4, z), heightAt(x + w * 0.4, z), heightAt(x, z - d * 0.4), heightAt(x, z + d * 0.4));
     const baseY = g0 - sink;
     const mesh = new THREE.Mesh(rockGeometry(rnd, 5, w, h, d, baseY, { moss, mossScale: 6 }), mat);
@@ -67,11 +98,11 @@ export function createMossyRocks(scene, colliders, rockDetail, photo = null) {
 export function createGravel(scene, { low = false } = {}) {
   const rnd = mulberry32(47);
   const geo = new THREE.IcosahedronGeometry(1, 1);
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, envMapIntensity: 0.35 });
   const count = low ? 2500 : 6000;
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-  const pal = [0x9a958a, 0x7f786c, 0xb0a890, 0x6e675c, 0x8b8070, 0xa49c8c, 0x5f5a52];
+  const pal = [0x7d776c, 0x6a6359, 0x8f8676, 0x58524a, 0x76695a, 0x857c6e, 0x4f4a43, 0x8a7a64];
   const col = new THREE.Color();
   let n = 0;
   for (let tries = 0; n < count && tries < count * 20; tries++) {
