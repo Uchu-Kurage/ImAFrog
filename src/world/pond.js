@@ -14,7 +14,7 @@ export function createWater(scene, normals, res = 768) {
     scale: 60,
     flowDirection: new THREE.Vector2(0.6, 0.25),
     flowSpeed: 0.006,
-    reflectivity: 0.1,
+    reflectivity: 0.32,
     textureWidth: res,
     textureHeight: res,
     normalMap0: normals[0],
@@ -42,8 +42,8 @@ export function createWater(scene, normals, res = 768) {
         vec3 v = normalize(cameraPosition - vW);
         float s = max(dot(reflect(-uSun, n), v), 0.0);
         float glint = pow(s, 900.0) * 30.0;
-        float path = pow(max(dot(reflect(-uSun, vec3(0.0, 1.0, 0.0)), v), 0.0), 18.0);
-        float sheen = pow(s, 60.0) * 1.4 * path;
+        float path = pow(max(dot(reflect(-uSun, vec3(0.0, 1.0, 0.0)), v), 0.0), 10.0);
+        float sheen = pow(s, 60.0) * 1.8 * path;
         float fade = exp(-length(cameraPosition - vW) * 0.02);
         gl_FragColor = vec4(vec3(1.0, 0.8, 0.52) * (glint * (0.3 + path) + sheen) * fade, 1.0);
       }`,

@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
 import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makePadTexture, makeBlobTexture } from './textures.js';
@@ -46,7 +47,7 @@ async function init() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('app').appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -79,7 +80,7 @@ async function init() {
   }
   envScene.add(envSky);
   scene.environment = pmrem.fromScene(envScene).texture;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.68;
   scene.fog = new THREE.FogExp2(0x93a39c, 0.006);
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.4);
@@ -90,7 +91,7 @@ async function init() {
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.12));
+  scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x3a3a22, 0.22));
 
   await progress(0.12, 'テクスチャを生成しています…');
   const ground = makeGroundDetail();
@@ -185,6 +186,13 @@ async function init() {
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }`,
   }));
+  // 軽量設定はMSAAなし（samples: 0）なので、最後にFXAAで輪郭のジャギを抑える
+  let fxaa = null;
+  if (LOW) {
+    fxaa = new ShaderPass(FXAAShader);
+    fxaa.uniforms.resolution.value.set(1 / (innerWidth * pixelRatio), 1 / (innerHeight * pixelRatio));
+    composer.addPass(fxaa);
+  }
   composer.setPixelRatio(pixelRatio);
   composer.setSize(innerWidth, innerHeight);
 
@@ -194,6 +202,7 @@ async function init() {
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
     composer.setSize(innerWidth, innerHeight);
+    if (fxaa) fxaa.uniforms.resolution.value.set(1 / (innerWidth * pixelRatio), 1 / (innerHeight * pixelRatio));
   });
 
   // --- UI ---
