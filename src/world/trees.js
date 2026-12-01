@@ -202,6 +202,22 @@ export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = nul
 }
 
 // 足場になるキノコ
+// 歩ける帯に置くキノコ（spots: {x, z, s}）
+export function createMushroomsAt(scene, colliders, spots, plants) {
+  const mat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.35, side: THREE.DoubleSide });
+  const rnd = mulberry32(606);
+  for (const p of spots) {
+    const m = new THREE.Mesh(rnd() < 0.55 ? plants.geo.mushroom_a : plants.geo.mushroom_b, mat);
+    m.scale.setScalar(0.19 * p.s);
+    m.position.set(p.x, heightAt(p.x, p.z) - 0.01, p.z);
+    m.rotation.set((rnd() - 0.5) * 0.2, rnd() * 6, (rnd() - 0.5) * 0.2);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+    m.updateMatrixWorld(true);
+    colliders.push(m);
+  }
+}
+
 function createMushrooms(scene, colliders, trunks, rnd, plants = null) {
   const bMat = plants ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.35, side: THREE.DoubleSide }) : null;
   const capMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });

@@ -6,12 +6,25 @@ import { mulberry32 } from '../noise.js';
 import { patchMaterial, triplanarPatch, photoTriplanarPatch, windPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
 import { rockGeometry } from './rocks.js';
-import { heightAt, pondDistance, stampGrass, gravelFactor, WATER_Y } from './terrain.js';
+import { heightAt, pondDistance, stampGrass, gravelFactor, WATER_Y, WALK_PD } from './terrain.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
 // ---------------------------------------------------------------- 苔むした岩
-export function createMossyRocks(scene, colliders, rockDetail, photo = null, scanned = null) {
+// 濡れた岩：暗く、つやを出す（材質はもとの岩ごとに1つ作って使い回す）
+const wetCache = new Map();
+function wetMat(m) {
+  if (!wetCache.has(m)) {
+    const w = m.clone();
+    w.color = new THREE.Color(0.5, 0.52, 0.48);
+    w.roughness = 0.42;
+    w.envMapIntensity = 1.6;
+    wetCache.set(m, w);
+  }
+  return wetCache.get(m);
+}
+
+export function createMossyRocks(scene, colliders, rockDetail, photo = null, scanned = null, { wall = false, avoid = [] } = {}) {
   const rnd = mulberry32(31);
   const mat = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.92, sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x9fd060),
@@ -31,12 +44,12 @@ export function createMossyRocks(scene, colliders, rockDetail, photo = null, sca
       variants.push({ geo: o.geometry, mat: o.material, size: s, flat: s.y / Math.max(s.x, s.z) < 0.6 });
     });
   }
-  const placeScanned = (x, z, w, h, d, sink) => {
+  const placeScanned = (x, z, w, h, d, sink, wet = false) => {
     const pool = variants.filter((v) => (h / w < 0.55) === v.flat);
     const v = (pool.length ? pool : variants)[Math.floor(rnd() * (pool.length || variants.length))];
     let sc = w / Math.max(v.size.x, v.size.z);
     if (v.size.y * sc > h * 1.5) sc = (h * 1.5) / v.size.y;
-    const mesh = new THREE.Mesh(v.geo, v.mat);
+    const mesh = new THREE.Mesh(v.geo, wet ? wetMat(v.mat) : v.mat);
     mesh.scale.setScalar(sc);
     mesh.rotation.set((rnd() - 0.5) * 0.15, rnd() * 6.28, (rnd() - 0.5) * 0.15);
     const fx = v.size.x * sc * 0.4, fz = v.size.z * sc * 0.4;
@@ -88,9 +101,40 @@ export function createMossyRocks(scene, colliders, rockDetail, photo = null, sca
     }
     a += (w + 0.04) / r;
   }
-  // 苔むした大きめの岩（池のそばに2つ）
-  place(-2.6, 1.7, 0.7, 0.4, 0.55, 0.08, 1);
-  place(2.7, -0.9, 0.6, 0.34, 0.5, 0.08, 1);
+  if (!wall || !variants.length) {
+    // 苔むした大きめの岩（池のそばに2つ）
+    place(-2.6, 1.7, 0.7, 0.4, 0.55, 0.08, 1);
+    place(2.7, -0.9, 0.6, 0.34, 0.5, 0.08, 1);
+    return rocks;
+  }
+  // 外側をおおう、濡れた大きな岩の壁（3重）。北の小道だけ細い切れ目を残す
+  const rAt = (a, pd) => {
+    let r = 1.2;
+    while (r < 9 && pondDistance(Math.cos(a) * r, Math.sin(a) * r) < pd) r += 0.02;
+    return r;
+  };
+  const rows = [
+    { pd: WALK_PD + 0.25, w: [0.6, 1.0], h: [0.45, 0.9], gap: 0.17 },
+    { pd: WALK_PD + 1.0, w: [0.9, 1.5], h: [0.9, 1.7], gap: 0.13 },
+    { pd: WALK_PD + 2.0, w: [1.3, 2.1], h: [1.6, 2.6], gap: 0.1 },
+  ];
+  rows.forEach((row, ri) => {
+    let a = rnd() * 0.3;
+    while (a < Math.PI * 2) {
+      const w = row.w[0] + rnd() * (row.w[1] - row.w[0]);
+      const r = rAt(a, row.pd) + w * 0.35;
+      const da = Math.abs(((a - Math.PI * 1.5 + Math.PI) % (Math.PI * 2)) - Math.PI);
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      // 小道（ゆるく蛇行）の上には岩の幅も考えて置かない
+      const cx = Math.sin(z * 0.35) * 0.35;
+      const onPath = z < -1 && Math.abs(x - cx) < 0.6 + w * 0.55;
+      if (!onPath && da > row.gap * 0 - 1 && !avoid.some((t) => Math.hypot(t.x - x, t.z - z) < 0.9)) {
+        const h = row.h[0] + rnd() * (row.h[1] - row.h[0]);
+        placeScanned(x, z, w, h, w * 0.9, 0.05 + ri * 0.1, true);
+      }
+      a += (w * 0.75) / r;
+    }
+  });
   return rocks;
 }
 

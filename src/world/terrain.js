@@ -33,6 +33,26 @@ export function clampRadius(x, z) {
   return pathFactor(x, z) > 0.5 && z < 0 ? 17 : 6;
 }
 
+// 池のマップで歩ける範囲：池の縁から数十cmの帯と、北の小道だけ
+export const WALK_PD = 2.85;
+export function confine(pos) {
+  if (activeMap === 'meadow') {
+    const r = Math.hypot(pos.x, pos.z);
+    if (r > 115) { pos.x *= 115 / r; pos.z *= 115 / r; }
+    return;
+  }
+  if (pathFactor(pos.x, pos.z) > 0.5 && pos.z < -1.5) {
+    if (pos.z < -17) pos.z = -17;
+    return;
+  }
+  for (let i = 0; i < 4; i++) {
+    const pd = pondDistance(pos.x, pos.z);
+    if (pd <= WALK_PD) return;
+    const k = Math.max(0.9, WALK_PD / pd);
+    pos.x *= k; pos.z *= k;
+  }
+}
+
 // 池の北から土手を抜けて草原へ向かう小道（0..1）
 export function pathFactor(x, z) {
   if (activeMap === 'meadow' || z > -1.5) return 0;

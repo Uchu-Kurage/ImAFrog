@@ -1,6 +1,6 @@
 // カエルの移動：あらゆる面に貼りつく歩行、溜めジャンプ、壁のぼり、泳ぎ
 import * as THREE from 'three';
-import { heightAt, WATER_Y, clampRadius } from '../world/terrain.js';
+import { heightAt, WATER_Y, confine } from '../world/terrain.js';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const GRAVITY = 9;
@@ -179,9 +179,7 @@ export class FrogController {
     else this.updateAir(dt);
 
     // 世界の外に出ない・地面の下にもぐらない
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    const lim = clampRadius(this.pos.x, this.pos.z);
-    if (r > lim) this.pos.multiplyScalar(lim / r);
+    confine(this.pos);
     const g = heightAt(this.pos.x, this.pos.z);
     if (this.pos.y < g - 0.1) { this.pos.y = g + RADIUS; this.vel.y = Math.max(0, this.vel.y); }
 

@@ -50,7 +50,7 @@ export class Flies {
       const pd = pondDistance(x, z);
       const h = heightAt(x, z);
       const ok = small
-        ? (pd > 1.6 && pd < 4.5) || (h < WATER_Y - 0.1 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5
+        ? (pd > 1.6 && pd < 2.8) || (h < WATER_Y - 0.1 && rnd() < 0.5)
         : (pd > 8.5 && pd < 16) || (h < WATER_Y - 0.2 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5;
       if (!ok) continue;
       f.anchor.set(x, Math.max(h, WATER_Y) + (small ? 0.04 + rnd() * 0.25 : 0.12 + rnd() * 0.45), z);

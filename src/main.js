@@ -9,9 +9,9 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
 import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makeBlobTexture } from './textures.js';
-import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor } from './world/terrain.js';
+import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor, pondDistance } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
-import { createTrees } from './world/trees.js';
+import { createTrees, createMushroomsAt } from './world/trees.js';
 import { loadPondPhotos, loadLeafCluster, loadPlants } from './photoTextures.js';
 import { createMossyRocks, createGravel, createLotus, createPothos, createCanopy } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
@@ -187,24 +187,39 @@ async function init() {
     await progress(0.42, '苔むした岩を置いています…');
     const scannedRocks = (await new GLTFLoader().loadAsync('./models/rocks.glb')).scene;
     const plantAssets = await loadPlants(new GLTFLoader());
-    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock, scannedRocks);
+    const treeSpots = [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }];
+    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock, scannedRocks, { wall: true, avoid: treeSpots });
     createGravel(scene, { low: LOW });
 
     await progress(0.55, '木を育てています…');
     const treeTrunks = createTrees(scene, colliders, {
       bark: { ...bark, photo: photos.bark }, leafTex: makeLeafTexture(), photoLeaves: await loadLeafCluster(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
-      spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
+      spots: treeSpots, mushrooms: false,
       forestR: [9, 22], trunkScale: 0.5, plants: plantAssets,
     });
+    // キノコは歩ける帯の、岩壁ぎわに
+    {
+      const r = (() => { let a = 77; return () => ((a = (a * 16807) % 2147483647) / 2147483647); })();
+      const ms = [];
+      for (let k = 0; ms.length < 9 && k < 400; k++) {
+        const a = r() * Math.PI * 2;
+        let rr = 1.5; while (rr < 5 && pondDistance(Math.cos(a) * rr, Math.sin(a) * rr) < 2.55 + r() * 0.25) rr += 0.02;
+        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        if (Math.abs(a - Math.PI * 1.5) < 0.3 || Math.hypot(x - 0.15, z - 2.3) < 0.6 || ms.some((m) => Math.hypot(m.x - x, m.z - z) < 0.35)) continue;
+        ms.push({ x, z, s: 0.55 + r() * 0.7 });
+        if (r() < 0.5) ms.push({ x: x + (r() - 0.5) * 0.15, z: z + (r() - 0.5) * 0.15, s: 0.35 + r() * 0.3 });
+      }
+      createMushroomsAt(scene, colliders, ms, plantAssets);
+    }
     createCanopy(scene, { leafMat: treeTrunks.leafMat, leafDepth: treeTrunks.leafDepth, sunDir: SUN_DIR, low: LOW });
-    const pothos = createPothos(scene, treeTrunks, { low: LOW, colliders, clump: { x: 0.25, z: 3.35, face: -Math.PI / 2 }, plants: plantAssets });
+    const pothos = createPothos(scene, treeTrunks, { low: LOW, colliders, clump: { x: 0.15, z: 2.3, face: -Math.PI / 2 }, plants: plantAssets });
     startLeaf = pothos.start;
 
     await progress(0.66, '池をつくっています…');
     createWater(scene, waterNormals, LOW ? 384 : 768, { size: 9, scale: 22 });
     const lotus = createLotus(scene, colliders, { low: LOW, plants: plantAssets });
     plants = { drips: lotus.drips };
-    minimap = createMinimap(document.getElementById('minimap'), { range: 8, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
+    minimap = createMinimap(document.getElementById('minimap'), { range: 5, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
   } else {
     await progress(0.5, '草原をひろげています…');
     const meadow = createMeadow(scene, colliders, { low: LOW });
@@ -337,7 +352,7 @@ async function init() {
   const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
   const helpEl = $('help'), statusEl = $('status');
 
-  window.__game = { frog, frogModel, rig, camera, scene, renderer, heightAt };
+  window.__game = { frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
   let last = performance.now();
