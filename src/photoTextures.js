@@ -53,3 +53,12 @@ export async function loadPondPhotos() {
   ]);
   return { ground, gravel, mud, path, bark, rock };
 }
+
+// 実物の葉で作った枝葉の房（tools/build_leaf_atlas.py の出力）
+export async function loadLeafCluster() {
+  const [c, n] = await Promise.all([loadImage('./textures/leaf_cluster/color.png'), loadImage('./textures/leaf_cluster/normal.jpg')]);
+  const color = setup(new THREE.Texture(c), true);
+  const normal = setup(new THREE.Texture(n), false);
+  color.wrapS = color.wrapT = normal.wrapS = normal.wrapT = THREE.ClampToEdgeWrapping;
+  return { color, normal };
+}

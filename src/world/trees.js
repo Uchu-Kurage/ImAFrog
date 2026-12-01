@@ -7,7 +7,7 @@ import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass } from './terrain.js';
 
 // spots を渡すとその位置に木を立てる（小さな庭池用）。forestR は遠景の森を置く半径の範囲
-export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1 }) {
+export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = null, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1 }) {
   const rnd = mulberry32(4242);
   const noise = createNoise3D(rnd);
 
@@ -21,9 +21,45 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
       map: bark.map, normalMap: bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.95, color: 0xb8ac9c,
     });
   const tile = bark.photo ? bark.photo.size : null;
+  // 根元から這い上がる苔（上を向いた面と、北側＝日の当たりにくい側に多い）
+  if (bark.photo) {
+    const prev = barkMat.onBeforeCompile;
+    barkMat.onBeforeCompile = (shader) => {
+      prev(shader);
+      shader.vertexShader = 'varying vec3 vBW;\nvarying vec3 vBN;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vBW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+          vBN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+        #else
+          vBW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vBN = normalize(mat3(modelMatrix) * objectNormal);
+        #endif`);
+      shader.fragmentShader = `varying vec3 vBW; varying vec3 vBN;
+        float bh(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+        float bn(vec3 p) {
+          vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(bh(i), bh(i + vec3(1, 0, 0)), f.x), mix(bh(i + vec3(0, 1, 0)), bh(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(bh(i + vec3(0, 0, 1)), bh(i + vec3(1, 0, 1)), f.x), mix(bh(i + vec3(0, 1, 1)), bh(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }
+      ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float n = bn(vBW * 3.0) * 0.6 + bn(vBW * 11.0) * 0.4;
+          float hgt = 0.35 + 1.4 * smoothstep(0.0, 1.0, -vBN.z) + 0.8 * max(vBN.y, 0.0);
+          float moss = smoothstep(hgt, hgt - 0.5, vBW.y + (n - 0.5) * 0.8) * smoothstep(0.35, 0.6, n + max(vBN.y, 0.0) * 0.4);
+          float bl = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+          vec3 mossC = mix(vec3(0.05, 0.09, 0.015), vec3(0.14, 0.2, 0.04), bn(vBW * 24.0)) * (0.5 + 1.0 * bl);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mossC, moss * 0.9);
+        }`);
+    };
+    barkMat.customProgramCacheKey = () => 'bark-photo-moss';
+  }
 
+  // photoLeaves：実物の葉のスキャンで作った枝葉の房（tools/build_leaf_atlas.py）
+  const leafPhoto = !!photoLeaves;
+  if (leafPhoto) leafTex = photoLeaves.color;
   const leafMat = new THREE.MeshStandardMaterial({
     map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75, alphaToCoverage: true,
+    ...(leafPhoto ? { normalMap: photoLeaves.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.55 } : {}),
   });
   patchMaterial(leafMat, 'leaf', windPatch({ strength: 0.06, heightExpr: 'uv.y', sss: 1.3 }));
   const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: 0.45, depthPacking: THREE.RGBADepthPacking });
@@ -54,10 +90,10 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   const leafMatrices = [];
   const leafColors = [];
   const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
-  const leafPalette = [0x9cc06a, 0x86b45a, 0xb4c878, 0x7aa850, 0xc8cf7a];
+  const leafPalette = leafPhoto ? [0xffffff, 0xeef4e0, 0xf6f2d8, 0xdde8cc, 0xfff6e4] : [0x9cc06a, 0x86b45a, 0xb4c878, 0x7aa850, 0xc8cf7a];
 
   function addCluster(center, radius, n) {
-    n = Math.round(n * leafScale);
+    n = Math.round(n * leafScale * (leafPhoto ? 1.6 : 1));
     for (let i = 0; i < n; i++) {
       tmpP.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
       if (tmpP.lengthSq() > 1) { i--; continue; }
@@ -65,7 +101,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
       tmpP.multiplyScalar(radius).add(center);
       tmpE.set(rnd() * Math.PI * 2, rnd() * Math.PI * 2, rnd() * Math.PI * 2);
       tmpQ.setFromEuler(tmpE);
-      const s = 1.3 + rnd() * 0.9;
+      const s = leafPhoto ? 0.8 + rnd() * 0.6 : 1.3 + rnd() * 0.9;
       tmpS.set(s, s, s);
       leafMatrices.push(tmpM.compose(tmpP, tmpQ, tmpS).clone());
       leafColors.push(new THREE.Color(leafPalette[Math.floor(rnd() * leafPalette.length)]));
@@ -117,6 +153,29 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
     trunkPath(1, end);
     addCluster(end.add(tmpP.set(0, 0.8, 0)), 4.2, 640);
 
+    // 地面を這う根：幹の根張りの出っ張りから外へのび、半分ほど土に埋まる
+    if (tile) {
+      const g0 = heightAt(x, z);
+      const nr = 5 + Math.floor(rnd() * 3);
+      for (let k = 0; k < nr; k++) {
+        const th = (Math.PI * 2 * k - ph2) / 5 + (k >= 5 ? Math.PI / 5 : 0) + (rnd() - 0.5) * 0.3;
+        const dirX = Math.cos(th), dirZ = -Math.sin(th);
+        const L = R * (2.2 + rnd() * 2.6);
+        const r0 = R * (0.32 + rnd() * 0.12);
+        const wig = rnd() * 10;
+        const rootPath = (t, out) => {
+          const d = R * 0.7 + t * L;
+          const side = Math.sin(t * 5 + wig) * 0.12 * L * t;
+          const px = x + dirX * d - dirZ * side, pz = z + dirZ * d + dirX * side;
+          const r = r0 * (1 - 0.85 * t);
+          // 付け根は幹から盛り上がり、先へ行くほど土にもぐる
+          return out.set(px, heightAt(px, pz) + r * (0.55 - 0.9 * t) + (1 - t) ** 3 * R * 0.5, pz);
+        };
+        parts.push(tubeGeometry(rootPath, (t) => r0 * (1 - 0.85 * t) * (1 + 0.08 * Math.sin(t * 23 + wig)),
+          { lenSegs: 24, radSegs: 10, uRepeat: 1, vScale: 1 / tile }));
+      }
+    }
+
     const geo = mergeGeometries(parts);
     const mesh = new THREE.Mesh(geo, barkMat);
     mesh.castShadow = true;
@@ -136,7 +195,7 @@ export function createTrees(scene, colliders, { bark, leafTex, avoid, sunDir, lo
   scene.add(leaves);
 
   if (mushrooms) createMushrooms(scene, colliders, trunks, rnd);
-  createForest(scene, rnd, forestR, fixedSpots ? 2.2 : true);
+  createForest(scene, rnd, forestR, fixedSpots ? 2.2 : true, leafPhoto ? { leafMat, leafDepth, barkMat, low } : null);
   return trunks;
 }
 
@@ -182,7 +241,8 @@ function createMushrooms(scene, colliders, trunks, rnd) {
 }
 
 // 外周の丘に並ぶ遠景の森（軽量）
-function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true) {
+function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true, photo = null) {
+  if (photo) return createPhotoForest(scene, rnd, [r0, r1], exitGap, photo);
   const count = 900;
   const trunkGeo = new THREE.CylinderGeometry(0.25, 0.45, 1, 6);
   trunkGeo.translate(0, 0.5, 0);
@@ -227,4 +287,58 @@ function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true) {
   }
   trunks.receiveShadow = crowns.receiveShadow = true;
   scene.add(trunks, crowns);
+}
+
+// 写真素材の遠景の森：樹皮を巻いた幹と、実物の葉の房を集めた樹冠
+function createPhotoForest(scene, rnd, [r0, r1], exitGap, { leafMat, leafDepth, barkMat, low }) {
+  const count = low ? 220 : 420;
+  const trunkGeo = new THREE.CylinderGeometry(0.62, 1, 1, 14, 1, true);
+  trunkGeo.translate(0, 0.5, 0);
+  // 樹皮の模様が引きのばされないよう、UV を実寸（太さ 0.5m・高さ 20m 前後）に合わせる
+  const uv = trunkGeo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 9);
+  // 遠景の幹は霧で明るく浮くので、樹皮を暗めに
+  const farBark = barkMat.clone();
+  farBark.onBeforeCompile = barkMat.onBeforeCompile;
+  farBark.customProgramCacheKey = barkMat.customProgramCacheKey;
+  farBark.color.set(0x8a8076);
+  const trunks = new THREE.InstancedMesh(trunkGeo, farBark, count);
+  const cardsPer = low ? 24 : 40;
+  const leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafMat, count * 3 * cardsPer);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Vector3();
+  const col = new THREE.Color();
+  const pal = [0x9aa888, 0x8c9c7a, 0xa4ac8c, 0x7f906c];
+  let li = 0;
+  for (let i = 0; i < count; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = r0 + Math.pow(rnd(), 0.7) * (r1 - r0);
+    let x = Math.cos(a) * r; const z = Math.sin(a) * r;
+    const gw = typeof exitGap === 'number' ? exitGap : 5.5;
+    if (exitGap && Math.abs(x) < gw && z < -gw * 1.4) x += x < 0 ? -gw * 1.3 : gw * 1.3;
+    const h = heightAt(x, z);
+    const H = 15 + rnd() * 11;
+    const R = 0.25 + rnd() * 0.25;
+    q.setFromEuler(e.set((rnd() - 0.5) * 0.04, rnd() * 6.28, (rnd() - 0.5) * 0.04));
+    trunks.setMatrixAt(i, m.compose(v.set(x, h - 0.3, z), q, s.set(R, H * 0.8, R)));
+    for (let k = 0; k < 3; k++) {
+      const cr = H * (0.24 - k * 0.04) * (0.8 + rnd() * 0.4);
+      c.set(x + (rnd() - 0.5) * H * 0.2, h + H * (0.68 + k * 0.14), z + (rnd() - 0.5) * H * 0.2);
+      for (let j = 0; j < cardsPer; j++) {
+        v.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
+        if (v.lengthSq() > 1) { j--; continue; }
+        v.y *= 0.6;
+        v.multiplyScalar(cr).add(c);
+        q.setFromEuler(e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28));
+        const sc = 2.2 + rnd() * 1.8;
+        leaves.setMatrixAt(li, m.compose(v, q, s.set(sc, sc, sc)));
+        leaves.setColorAt(li++, col.setHex(pal[Math.floor(rnd() * pal.length)]));
+      }
+    }
+  }
+  leaves.count = li;
+  trunks.receiveShadow = true;
+  leaves.receiveShadow = true;
+  leaves.customDepthMaterial = leafDepth;
+  leaves.computeBoundingSphere();
+  scene.add(trunks, leaves);
 }

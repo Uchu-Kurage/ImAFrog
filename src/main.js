@@ -12,7 +12,7 @@ import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafT
 import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees } from './world/trees.js';
-import { loadPondPhotos } from './photoTextures.js';
+import { loadPondPhotos, loadLeafCluster } from './photoTextures.js';
 import { createMossyRocks, createGravel, createLotus, createPothos } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
@@ -180,7 +180,7 @@ async function init() {
 
     await progress(0.55, '木を育てています…');
     const treeTrunks = createTrees(scene, colliders, {
-      bark: { ...bark, photo: photos.bark }, leafTex: makeLeafTexture(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
+      bark: { ...bark, photo: photos.bark }, leafTex: makeLeafTexture(), photoLeaves: await loadLeafCluster(), avoid: rocks, sunDir: SUN_DIR, low: LOW,
       spots: [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }],
       forestR: [9, 22], trunkScale: 0.5,
     });
