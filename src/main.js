@@ -105,6 +105,8 @@ async function init() {
 
   const MAP = new URLSearchParams(location.search).get('map') === 'meadow' ? 'meadow' : 'pond';
   setActiveMap(MAP);
+  // 草原は開けていて日差しが強いので、光を少し落とす（池の設定はそのまま）
+  if (MAP === 'meadow') { sun.intensity = 2.9; scene.environmentIntensity = 0.55; renderer.toneMappingExposure = 0.62; }
   if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '草原の丘を、カエルになって歩き回ろう。南の岩の間から池へ帰れる。';
   let leaving = false;
   const goMap = (url) => {
@@ -193,7 +195,7 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: LOW ? 0.35 : 0.5, samples: LOW ? 40 : 64 });
-  godRays.intensity = 1.4;
+  godRays.intensity = MAP === 'meadow' ? 0.8 : 1.4;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
