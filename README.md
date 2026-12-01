@@ -36,4 +36,13 @@ npm run dev      # http://localhost:5173 を開く
 - `src/frog/controller.js` 面への吸着移動・ジャンプ・泳ぎ
 - `src/collision.js` 全オブジェクトを1つのBVHにまとめた当たり判定（three-mesh-bvh）
 
-テクスチャはすべてコード内で手続き生成しています（画像ファイルなし）。
+- `tools/build_frog.py` カエルのモデルを Blender で生成するスクリプト（`public/models/frog.glb` を出力）
+
+  ```sh
+  blender -b --python tools/build_frog.py -- public/models/frog.glb
+  ```
+
+  メタボールで体と手足を一体の皮膚にし、模様を頂点カラーで塗り、ボーンを自動ウェイトで入れて書き出します。
+  ゲーム側（`src/frog/model.js`）は、このボーンを足の接地IK・姿勢・表情のプロシージャルアニメーションで動かします。
+
+カエル以外のテクスチャはすべてコード内で手続き生成しています（画像ファイルなし）。

@@ -241,3 +241,47 @@ export function makeBlobTexture() {
   g.fillRect(0, 0, S, S);
   return canvasTex(c, false);
 }
+
+// ニホンアマガエル風の目：金色の虹彩と横長の瞳（球のUV中心 = +X 方向が瞳）
+export function makeGoldEyeTexture() {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rnd = mulberry32(13);
+  g.fillStyle = '#6b4a14';
+  g.fillRect(0, 0, S, S);
+  const ig = g.createRadialGradient(128, 128, 10, 128, 128, 120);
+  ig.addColorStop(0, '#e8c25a');
+  ig.addColorStop(0.45, '#c99a32');
+  ig.addColorStop(0.8, '#8a6218');
+  ig.addColorStop(1, '#2a1c08');
+  g.fillStyle = ig;
+  g.beginPath(); g.ellipse(128, 128, 64, 118, 0, 0, Math.PI * 2); g.fill();
+  // 虹彩の細かい網目
+  for (let i = 0; i < 500; i++) {
+    const a = rnd() * Math.PI * 2, r = 20 + rnd() * 90;
+    g.fillStyle = rnd() > 0.5 ? 'rgba(40,25,5,0.35)' : 'rgba(255,225,140,0.3)';
+    g.beginPath(); g.ellipse(128 + Math.cos(a) * r * 0.5, 128 + Math.sin(a) * r, 1 + rnd() * 2, 1 + rnd() * 3, a, 0, Math.PI * 2); g.fill();
+  }
+  // 瞳（横長）
+  g.fillStyle = '#070505';
+  g.beginPath(); g.ellipse(128, 128, 30, 36, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(20,12,4,0.8)';
+  g.lineWidth = 4;
+  g.beginPath(); g.ellipse(128, 128, 66, 120, 0, 0, Math.PI * 2); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// 皮膚の細かい粒々（タイル用の法線マップ）
+export function makeSkinDetail() {
+  const S = 512;
+  const a = tileNoise(S, S, { px: 64, py: 64, octaves: 2, seed: 71 });
+  const b = tileNoise(S, S, { px: 16, py: 16, octaves: 3, seed: 72 });
+  const h = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) h[i] = Math.pow(a[i], 1.6) * 0.8 + b[i] * 0.2;
+  return normalMap(h, S, S, 10);
+}

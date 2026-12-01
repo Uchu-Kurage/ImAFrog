@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -129,7 +130,7 @@ async function init() {
 
   await progress(0.94, 'カエルを起こしています…');
   const input = new Input(renderer.domElement);
-  const frogModel = new FrogModel();
+  const frogModel = new FrogModel(await new GLTFLoader().loadAsync('./models/frog.glb'));
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);

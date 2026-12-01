@@ -1,72 +1,13 @@
-// アカメアマガエル風のカエル：プロシージャルなモデルと、足の接地・姿勢・表情のアニメーション
+// アマガエル：Blender 製の骨入りモデルを、足の接地・姿勢・表情のプロシージャルアニメーションで動かす
 import * as THREE from 'three';
 import { smoothstep } from '../noise.js';
-import { makeEyeTexture } from '../textures.js';
+import { makeGoldEyeTexture, makeSkinDetail } from '../textures.js';
 
-const UP = new THREE.Vector3(0, 1, 0);
 const _d = new THREE.Vector3(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
-const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
+const _n = new THREE.Vector3(), _n2 = new THREE.Vector3();
 const ease = (t) => t * t * (3 - 2 * t);
 const lerpArr = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-
-function paintSkin(geo, kind) {
-  const pos = geo.attributes.position, nor = geo.attributes.normal;
-  const col = new Float32Array(pos.count * 3);
-  const green = new THREE.Color(0x3fb52c), greenD = new THREE.Color(0x2a8a20), blue = new THREE.Color(0x2b55b5);
-  const yellow = new THREE.Color(0xf3c832), cream = new THREE.Color(0xf1e9cc), white = new THREE.Color(0xe9f2d6);
-  const c = new THREE.Color(), g = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), ny = nor.getY(i);
-    if (kind === 'body') {
-      const stripe = smoothstep(0.15, 0.55, Math.sin(z * 230 + Math.sin(y * 300) * 0.8));
-      c.copy(blue).lerp(yellow, stripe * 0.85);
-    } else {
-      c.copy(white);
-    }
-    const top = smoothstep(-0.12, 0.22, ny);
-    g.copy(green).lerp(greenD, smoothstep(0.55, 0.95, Math.sin(x * 420) * Math.sin(z * 380) * 0.5 + 0.5) * 0.4);
-    c.lerp(g, top);
-    const line = 1 - smoothstep(0.0, 0.07, Math.abs(ny + 0.1));
-    c.lerp(white, line * (kind === 'body' ? 0.75 : 0.4));
-    c.lerp(cream, smoothstep(-0.35, -0.7, ny));
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-}
-
-function deformedSphere(seg, fn) {
-  const geo = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.66));
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    _v.fromBufferAttribute(p, i);
-    fn(_v);
-    p.setXYZ(i, _v.x, _v.y, _v.z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-class Bone {
-  constructor(parent, mat, rA, rB) {
-    this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, 1, 10, 1), mat);
-    this.mesh.castShadow = true;
-    parent.add(this.mesh);
-  }
-  set(a, b) {
-    _d.subVectors(b, a);
-    const len = _d.length() || 1e-4;
-    this.mesh.position.addVectors(a, b).multiplyScalar(0.5);
-    this.mesh.quaternion.setFromUnitVectors(UP, _d.divideScalar(len));
-    this.mesh.scale.set(1, len, 1);
-  }
-}
-
-function ball(parent, mat, r) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), mat);
-  m.castShadow = true;
-  parent.add(m);
-  return m;
-}
 
 function ik(a, t, l1, l2, pole, outMid, outEnd) {
   const dir = _d.subVectors(t, a);
@@ -80,39 +21,29 @@ function ik(a, t, l1, l2, pole, outMid, outEnd) {
   outMid.copy(a).addScaledVector(dir, x).addScaledVector(_p, h);
 }
 
+// 手足の関節位置を IK で求める（骨の向きは後でまとめて設定）
 class Limb {
-  constructor(parent, { l1, l2, footLen, toeLens, rThigh, rShin, rFoot, rToe, rPad, legMat, toeMat }) {
+  constructor({ l1, l2, footLen, toeLens }) {
     Object.assign(this, { l1, l2, footLen, toeLens });
-    this.upper = new Bone(parent, legMat, rThigh, rShin);
-    this.lower = new Bone(parent, legMat, rShin, rFoot);
-    this.foot = new Bone(parent, legMat, rFoot, rFoot * 0.8);
-    this.joint1 = ball(parent, legMat, rShin);
-    this.joint2 = ball(parent, legMat, rFoot);
-    this.toes = toeLens.map(() => ({ bone: new Bone(parent, toeMat, rToe, rToe * 0.8), pad: ball(parent, toeMat, rPad) }));
+    this.root = new THREE.Vector3();
     this.mid = new THREE.Vector3();
     this.end = new THREE.Vector3();
     this.base = new THREE.Vector3();
     this.fdir = new THREE.Vector3();
-    this.tip = new THREE.Vector3();
+    this.tips = toeLens.map(() => new THREE.Vector3());
   }
 
   update(root, target, toeTarget, pole, spread, curl) {
+    this.root.copy(root);
     ik(root, target, this.l1, this.l2, pole, this.mid, this.end);
-    this.upper.set(root, this.mid);
-    this.lower.set(this.mid, this.end);
-    this.joint1.position.copy(this.mid);
-    this.joint2.position.copy(this.end);
     this.fdir.subVectors(toeTarget, this.end).normalize();
     this.base.copy(this.end).addScaledVector(this.fdir, this.footLen);
-    this.foot.set(this.end, this.base);
-    const n = this.toes.length;
-    this.toes.forEach((toe, k) => {
+    const n = this.toeLens.length;
+    this.toeLens.forEach((L, k) => {
       const ang = (k - (n - 1) / 2) * spread;
       const c = Math.cos(ang), sn = Math.sin(ang);
       _v.set(this.fdir.x * c + this.fdir.z * sn, this.fdir.y - curl, -this.fdir.x * sn + this.fdir.z * c).normalize();
-      this.tip.copy(this.base).addScaledVector(_v, this.toeLens[k]);
-      toe.bone.set(this.base, this.tip);
-      toe.pad.position.copy(this.tip);
+      this.tips[k].copy(this.base).addScaledVector(_v, L);
     });
   }
 }
@@ -120,7 +51,7 @@ class Limb {
 // 足先の目標位置（ルートのローカル座標。x は右側の値で、左は反転）
 // 後ろ足は [足首, 指先]、前足は手首
 const HIND = {
-  sit: [[0.05, -0.082, -0.105], [0.085, -0.088, -0.055]],
+  sit: [[0.048, -0.08, -0.1], [0.072, -0.088, -0.035]],
   wall: [[0.08, -0.08, -0.125], [0.12, -0.086, -0.08]],
   ext: [[0.04, -0.058, -0.205], [0.045, -0.064, -0.26]],
   tuck: [[0.062, -0.07, -0.11], [0.095, -0.076, -0.065]],
@@ -128,7 +59,7 @@ const HIND = {
   swim: [[0.068, -0.052, -0.1], [0.1, -0.056, -0.07]],
 };
 const FRONT = {
-  sit: [0.052, -0.086, 0.07],
+  sit: [0.046, -0.087, 0.062],
   wall: [0.08, -0.086, 0.1],
   back: [0.045, -0.06, 0.0],
   reach: [0.05, -0.1, 0.115],
@@ -137,8 +68,10 @@ const FRONT = {
 };
 
 export class FrogModel {
-  constructor() {
+  // gltf: Blender で作った骨入りモデル（tools/build_frog.py）
+  constructor(gltf) {
     this.root = new THREE.Group();
+    // 胴体と頭の変換を計算するための入れ物（目や舌はここにぶら下げる）
     this.torso = new THREE.Group();
     this.torso.matrixAutoUpdate = false;
     this.root.add(this.torso);
@@ -146,63 +79,62 @@ export class FrogModel {
     this.head.position.set(0, -0.03, 0.025);
     this.torso.add(this.head);
 
-    const skin = new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.12,
-      sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x335522),
+    // ---- 皮膚（スキンメッシュ） ----
+    const model = gltf.scene;
+    this.root.add(model);
+    let skinned = null;
+    model.traverse((o) => { if (o.isSkinnedMesh) skinned = o; });
+    const detail = makeSkinDetail();
+    detail.repeat.set(9, 9);
+    skinned.material = new THREE.MeshPhysicalMaterial({
+      vertexColors: true, roughness: 0.32, normalMap: detail, normalScale: new THREE.Vector2(0.35, 0.35),
+      clearcoat: 0.85, clearcoatRoughness: 0.1, sheen: 0.12, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xf4ffe0), envMapIntensity: 0.8,
     });
-    const legMat = new THREE.MeshPhysicalMaterial({ color: 0x3fb52c, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.18 });
-    const toeMat = new THREE.MeshPhysicalMaterial({ color: 0xff7f1e, roughness: 0.42, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+    skinned.castShadow = true;
+    skinned.receiveShadow = true;
+    skinned.frustumCulled = false;
+    this.skinned = skinned;
 
-    const bodyGeo = deformedSphere(64, (v) => {
-      const z = v.z;
-      const wf = 1 + 0.1 * z - 0.12 * z * z;
-      v.x *= 0.058 * wf;
-      v.y = v.y * 0.042 * (v.y < 0 ? 0.8 : 1) + 0.008 * Math.exp(-((z + 0.4) ** 2) * 5) * Math.max(0, v.y);
-      v.z *= 0.085;
-    });
-    paintSkin(bodyGeo, 'body');
-    const body = new THREE.Mesh(bodyGeo, skin);
-    body.position.set(0, -0.035, -0.03);
-    body.castShadow = true;
-    this.torso.add(body);
+    // 骨の初期姿勢（ルート基準）を記録
+    this.root.updateMatrixWorld(true);
+    this.bones = {};
+    this.rest = {};
+    const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
+    for (const b of skinned.skeleton.bones) {
+      this.bones[b.name] = b;
+      const M = new THREE.Matrix4().multiplyMatrices(inv, b.matrixWorld);
+      const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      M.decompose(pos, q, sc);
+      this.rest[b.name] = { M, pos, q, sc, dir: new THREE.Vector3(0, 1, 0).applyQuaternion(q) };
+    }
+    for (const b of skinned.skeleton.bones) {
+      const p = b.parent;
+      this.rest[b.name].parentRest = p && !p.isBone ? new THREE.Matrix4().multiplyMatrices(inv, p.matrixWorld) : null;
+    }
+    const R = this.rest;
+    const plane = (a, b, c) => new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, b)).normalize();
+    for (const sd of ['L', 'R']) {
+      R['thigh' + sd].ref = plane(R['thigh' + sd].pos, R['shin' + sd].pos, R['foot' + sd].pos);
+      R['uarm' + sd].ref = plane(R['uarm' + sd].pos, R['farm' + sd].pos, R['hand' + sd].pos);
+    }
+    this.posed = {};
+    this._hRestInv = new THREE.Matrix4().makeTranslation(-0.0, 0.03, -0.025);
+    this._throatC = R.throat.pos.clone();
 
-    const headGeo = deformedSphere(48, (v) => {
-      const z = v.z;
-      v.x *= 0.054 * (z > 0 ? 1 - 0.22 * z * z : 1);
-      v.y *= 0.034 * (z > 0 ? 1 - 0.25 * z : 1);
-      v.z *= 0.05;
-    });
-    paintSkin(headGeo, 'head');
-    const head = new THREE.Mesh(headGeo, skin);
-    head.position.set(0, -0.002, 0.023);
-    head.castShadow = true;
-
-    // 鳴き袋（呼吸で小さく、鳴くと大きくふくらむ）
-    const throatMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe3dcbc, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.15, sheen: 0.5, sheenColor: new THREE.Color(0xfff3d0),
-    });
-    this.throat = new THREE.Mesh(new THREE.SphereGeometry(0.034, 24, 16), throatMat);
-    this.throat.position.set(0, -0.026, 0.027);
-    this.throat.scale.set(1, 0.42, 1);
-    this.throat.castShadow = true;
-    this.head.add(head, this.throat);
-
-    const eyeMat = new THREE.MeshPhysicalMaterial({ map: makeEyeTexture(), roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.02 });
-    const lidMat = new THREE.MeshPhysicalMaterial({ color: 0x3fb52c, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.2 });
+    // ---- 目：金色の虹彩と横長の瞳 ----
+    const eyeMat = new THREE.MeshPhysicalMaterial({ map: makeGoldEyeTexture(), roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
     this.eyes = [];
     for (const s of [1, -1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 32, 24), eyeMat);
-      eye.position.set(s * 0.038, 0.02, 0.037);
-      eye.rotation.set(0, s > 0 ? -0.35 : Math.PI + 0.35, 0.25);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0165, 32, 24), eyeMat);
+      eye.position.set(s * 0.035, 0.02, 0.036);
+      eye.rotation.set(0, s > 0 ? -0.55 : Math.PI + 0.55, 0.3);
       eye.castShadow = true;
-      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0215, 24, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), lidMat);
-      lid.position.copy(eye.position).add(new THREE.Vector3(-s * 0.002, -0.002, 0));
-      this.head.add(eye, lid);
+      this.head.add(eye);
       this.eyes.push({ eye, base: eye.position.clone() });
     }
 
-    // 舌（先が粘着する）と、くっついた虫
-    const tongueMat = new THREE.MeshPhysicalMaterial({ color: 0xe06a78, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 });
+    // ---- 舌（先が粘着する）と、くっついた虫 ----
+    const tongueMat = new THREE.MeshPhysicalMaterial({ color: 0xe0828a, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 });
     this.tongue = new THREE.Group();
     const tg = new THREE.CylinderGeometry(0.0045, 0.0035, 1, 10, 1);
     tg.translate(0, 0.5, 0);
@@ -212,24 +144,18 @@ export class FrogModel {
     this.caughtFly = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.4 }));
     this.caughtFly.scale.set(0.004, 0.0035, 0.007);
     this.tongue.add(this.tongueShaft, this.tongueTip, this.caughtFly);
-    this.tongue.position.set(0, -0.012, 0.06);
+    this.tongue.position.set(0, -0.014, 0.062);
     this.tongue.visible = false;
     this.head.add(this.tongue);
 
-    const hind = () => new Limb(this.root, {
-      l1: 0.068, l2: 0.07, footLen: 0.05, toeLens: [0.02, 0.026, 0.032, 0.028, 0.02],
-      rThigh: 0.017, rShin: 0.011, rFoot: 0.007, rToe: 0.0032, rPad: 0.0058, legMat, toeMat,
-    });
-    const front = () => new Limb(this.root, {
-      l1: 0.036, l2: 0.04, footLen: 0.012, toeLens: [0.016, 0.02, 0.02, 0.016],
-      rThigh: 0.0085, rShin: 0.0075, rFoot: 0.006, rToe: 0.0028, rPad: 0.005, legMat, toeMat,
-    });
+    const hind = () => new Limb({ l1: 0.068, l2: 0.07, footLen: 0.05, toeLens: [0.02, 0.026, 0.032, 0.028, 0.02] });
+    const front = () => new Limb({ l1: 0.036, l2: 0.04, footLen: 0.012, toeLens: [0.016, 0.02, 0.02, 0.016] });
     // 対角の組（右後ろ＋左前 / 左後ろ＋右前）で交互に踏み出す
     this.feet = [
-      { limb: hind(), hind: true, s: 1, pair: 0 },
-      { limb: hind(), hind: true, s: -1, pair: 1 },
-      { limb: front(), hind: false, s: 1, pair: 1 },
-      { limb: front(), hind: false, s: -1, pair: 0 },
+      { limb: hind(), hind: true, s: 1, pair: 0, side: 'L' },
+      { limb: hind(), hind: true, s: -1, pair: 1, side: 'R' },
+      { limb: front(), hind: false, s: 1, pair: 1, side: 'L' },
+      { limb: front(), hind: false, s: -1, pair: 0, side: 'R' },
     ];
     for (const f of this.feet) {
       Object.assign(f, {
@@ -241,6 +167,8 @@ export class FrogModel {
 
     this.t = 0;
     this.s = { ground: 1, wall: 0, move: 0, crouch: 0, squash: 0, pitch: 0.2, roll: 0, lift: 0 };
+    this.sac = 0;
+    this.gulp = 1;
     this.blinkT = 2 + Math.random() * 3;
     this.blink = 0;
     this.headYaw = 0;
@@ -250,6 +178,58 @@ export class FrogModel {
     this._pivot = new THREE.Vector3(0, -0.07, -0.09);
     this._vl = new THREE.Vector3();
     this._up = new THREE.Vector3();
+  }
+
+  // ---- 骨の姿勢 ----
+  setBone(name, M1) {
+    const bone = this.bones[name];
+    const r = this.rest[name];
+    this.posed[name] = M1;
+    const parentM = bone.parent && bone.parent.isBone ? this.posed[bone.parent.name] : r.parentRest;
+    _m.copy(parentM).invert().multiply(M1);
+    _m.decompose(bone.position, bone.quaternion, bone.scale);
+  }
+
+  // 骨を head から dir の向きへ。ref があれば曲げる平面（ねじれ）も合わせる
+  aimBone(name, head, dir, ref = null) {
+    const r = this.rest[name];
+    _q.setFromUnitVectors(r.dir, _d.copy(dir).normalize());
+    if (ref && r.ref) {
+      _v.copy(r.ref).applyQuaternion(_q);
+      _v.addScaledVector(_d, -_v.dot(_d));
+      _w.copy(ref).addScaledVector(_d, -ref.dot(_d));
+      if (_v.lengthSq() > 1e-8 && _w.lengthSq() > 1e-8) {
+        _v.normalize(); _w.normalize();
+        const ang = Math.atan2(_p.crossVectors(_v, _w).dot(_d), _v.dot(_w));
+        _q.premultiply(_q2.setFromAxisAngle(_d, ang));
+      }
+    }
+    _q.multiply(r.q);
+    this.setBone(name, new THREE.Matrix4().compose(head, _q, r.sc));
+  }
+
+  poseLimb(f) {
+    const L = f.limb, sd = f.side;
+    const names = f.hind ? ['thigh', 'shin', 'foot', 'toe'] : ['uarm', 'farm', 'hand', 'fing'];
+    const ref = _n.subVectors(L.mid, L.root).cross(_n2.subVectors(L.end, L.mid)).normalize();
+    this.aimBone(`${names[0]}${sd}`, L.root, _n2.subVectors(L.mid, L.root), ref);
+    this.aimBone(`${names[1]}${sd}`, L.mid, _n2.subVectors(L.end, L.mid));
+    this.aimBone(`${names[2]}${sd}`, L.end, _n2.subVectors(L.base, L.end));
+    L.tips.forEach((tip, k) => this.aimBone(`${names[3]}${k}${sd}`, L.base, _n2.subVectors(tip, L.base)));
+  }
+
+  poseTrunk() {
+    const T = this.torso.matrix;
+    this.setBone('body', new THREE.Matrix4().multiplyMatrices(T, this.rest.body.M));
+    this.head.updateMatrix();
+    const H = new THREE.Matrix4().multiplyMatrices(T, this.head.matrix).multiply(this._hRestInv);
+    this.setBone('head', new THREE.Matrix4().multiplyMatrices(H, this.rest.head.M));
+    // 鳴き袋：のどの骨を中心にふくらませる
+    const c = this._throatC, g = this.gulp, sac = this.sac;
+    const S = new THREE.Matrix4().makeTranslation(c.x, c.y - 0.006 * sac, c.z)
+      .multiply(_m2.makeScale(g + 1.5 * sac, g + 2.2 * sac, g + 1.0 * sac))
+      .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+    this.setBone('throat', H.clone().multiply(S).multiply(this.rest.throat.M));
   }
 
   // a: コントローラーの anim（state, wall, move, crouch, squash, vel, airT, vy, kick, croak, tongue, look）
@@ -272,7 +252,7 @@ export class FrogModel {
 
     // ---- 胴体の姿勢（正のピッチで頭が上がる） ----
     let pitch;
-    if (grounded) pitch = 0.2 * (1 - s.move) * (1 - s.wall) + 0.05 * s.move + 0.08 * s.crouch;
+    if (grounded) pitch = 0.3 * (1 - s.move) * (1 - s.wall) + 0.06 * s.move + 0.08 * s.crouch;
     else if (swimming) pitch = -0.04 + Math.sin(this.t * 1.5) * 0.02;
     else pitch = THREE.MathUtils.clamp(Math.atan2(a.vy, Math.max(0.5, Math.hypot(a.vel.x, a.vel.z))) * 0.45, -0.45, 0.45);
     s.pitch += (pitch - s.pitch) * k(10);
@@ -293,12 +273,12 @@ export class FrogModel {
     this.torso.matrixWorldNeedsUpdate = true;
 
     // 鳴き袋：呼吸でかすかに、鳴くと2回大きく
-    const gulp = 1 + Math.pow(Math.max(0, Math.sin(this.t * 3.1)), 4) * 0.3;
-    this.throat.scale.set(gulp + 1.25 * sac, 0.42 * gulp + 0.95 * sac, gulp + 0.9 * sac);
-    this.throat.position.y = -0.026 - 0.012 * sac;
+    this.gulp = 1 + Math.pow(Math.max(0, Math.sin(this.t * 3.1)), 4) * 0.12;
+    this.sac = sac;
 
     this.root.updateMatrixWorld(true);
     this.updateHead(dt, a, k);
+    this.poseTrunk();
     this.updateFeet(dt, a, grounded, swimming);
     this.updateTongue(a);
   }
@@ -384,13 +364,15 @@ export class FrogModel {
     const dur = Math.max(0.07, 0.11 - speed * 0.06);
     const anyStepping = (pair) => this.feet.some((f) => f.pair === pair && f.stepping);
     const desired = new THREE.Vector3();
+    // 接地判定の距離はモデルの大きさ（ルートの拡大率）に合わせる
+    const sc = root.scale.x;
 
     for (const f of this.feet) {
       this.footPose(f, a, swimming);
       // 接地時の目標：基準位置＋進行方向へ少し先回り
       this.restContact(f, _w);
-      _w.x += this._vl.x * 0.09;
-      _w.z += this._vl.z * 0.09;
+      _w.x += (this._vl.x / sc) * 0.09;
+      _w.z += (this._vl.z / sc) * 0.09;
       root.localToWorld(desired.copy(_w));
 
       if (!grounded) {
@@ -400,12 +382,12 @@ export class FrogModel {
         f.local.copy(f.pose);
         continue;
       }
-      if (!f.init || f.planted.distanceTo(desired) > 0.3) {
+      if (!f.init || f.planted.distanceTo(desired) > 0.3 * sc) {
         f.planted.copy(desired);
         f.init = true;
         f.stepping = false;
       }
-      const th = f.hind ? 0.045 : 0.034;
+      const th = (f.hind ? 0.045 : 0.034) * sc;
       if (f.stepping) {
         f.t += dt / dur;
         f.to.copy(desired);
@@ -421,7 +403,7 @@ export class FrogModel {
       }
       if (f.stepping) {
         const t = Math.min(1, f.t);
-        f.world.lerpVectors(f.from, f.to, ease(t)).addScaledVector(this._up, Math.sin(t * Math.PI) * (f.hind ? 0.02 : 0.016));
+        f.world.lerpVectors(f.from, f.to, ease(t)).addScaledVector(this._up, Math.sin(t * Math.PI) * (f.hind ? 0.02 : 0.016) * sc);
       } else {
         f.world.copy(f.planted);
       }
@@ -437,20 +419,22 @@ export class FrogModel {
     for (const f of this.feet) {
       const x = f.s;
       if (f.hind) {
-        A.set(x * 0.032, -0.045, -0.08).applyMatrix4(M);
+        A.set(x * 0.03, -0.05, -0.085).applyMatrix4(M);
         // 接地中は足首と指先の位置関係を保ち、空中は姿勢どおり
         B.set(f.local.x + sitOff[0] * x, f.local.y + sitOff[1], f.local.z + sitOff[2]);
         B.lerpVectors(f.poseB, B, g);
         C.copy(f.local);
         const e = smoothstep(-0.12, -0.2, B.z);
-        P.set(x, 0.25 + e, 1 - e).normalize();
-        f.limb.update(A, B, C, P, 0.34 + 0.12 * w, 0.25 - 0.15 * w);
+        P.set(x * 0.5, 0.3 + e, 1 - e).normalize();
+        f.limb.update(A, B, C, P, 0.34 + 0.12 * w, 0.08 - 0.05 * w);
+        this.poseLimb(f);
       } else {
         A.set(x * 0.034, -0.05, 0.028).applyMatrix4(M);
         B.copy(f.local);
         C.copy(B).add(_v.set(x * (0.6 + 0.6 * w), -0.05, 1));
         P.set(x * 0.6, 0.2, -1).normalize();
-        f.limb.update(A, B, C, P, 0.5 + 0.2 * w, 0.25 - 0.15 * w);
+        f.limb.update(A, B, C, P, 0.5 + 0.2 * w, 0.08 - 0.05 * w);
+        this.poseLimb(f);
       }
     }
   }
