@@ -31,8 +31,17 @@ export class Flies {
     // 見つけやすいよう、ごく淡い光の粒
     const glowGeo = new THREE.BufferGeometry();
     glowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    // 光の粒は丸くぼかす（そのままだと四角く見える）
+    const dot = document.createElement('canvas');
+    dot.width = dot.height = 32;
+    const dg = dot.getContext('2d');
+    const grad = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    dg.fillStyle = grad;
+    dg.fillRect(0, 0, 32, 32);
     this.glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({
-      color: 0xfff2c0, size: 0.035, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
+      map: new THREE.CanvasTexture(dot), color: 0xfff2c0, size: 0.035, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     for (const o of [this.bodies, this.wings, this.glow]) { o.frustumCulled = false; scene.add(o); }
     this.bodies.castShadow = true;
