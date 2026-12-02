@@ -406,8 +406,8 @@ async function init() {
     rig.curDist = Math.max(rig.curDist, Math.min(c.dist, rig.curDist + dt * 3));
     if (u >= 1 || touched) {
       // 操作が入ったら、いつもの距離へなめらかに戻して操作に切りかえ
-      if (u < 1) { rig.dist = home.dist; rig.pitch = Math.min(rig.pitch, 0.6); }
-      else { rig.yaw = home.yaw; }
+      // 途中で打ち切っても、いつもの後ろからの視点に戻す（前に進む向きがずれないように）
+      rig.yaw = home.yaw; rig.pitch = home.pitch; rig.dist = home.dist;
       intro = null;
       marker.material.opacity = 0;
     }
