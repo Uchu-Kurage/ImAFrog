@@ -342,7 +342,7 @@ async function init() {
       <li><kbd>離す</kbd><span>壁から手を離す</span></li>
       <li><kbd>舌</kbd><span>舌をのばして虫を捕まえる</span></li>
       <li><kbd>鳴く</kbd><span>ケロケロ鳴く</span></li>
-      <li><kbd>話す</kbd><span>幼なじみに話しかける（近くで表示）</span></li>`;
+      <li><kbd>調べる</kbd><span>幼なじみを調べる（近くで表示）</span></li>`;
     $('start-cta').textContent = 'タップしてスタート';
   }
   $('start').classList.remove('hidden');
@@ -351,12 +351,7 @@ async function init() {
     if (chosenMap !== MAP) { location.assign(chosenMap === 'meadow' ? '?map=meadow' : './'); return; }
     started = true;
     sfx.init();
-    if (npc) setTimeout(() => narration.say([
-      '森の奥の、光のとどかない小さな池。',
-      'ここで生まれたカエルは、ずっと池の縁だけを世界のすべてだと思ってきた。',
-      'けれど北の岩のすきまから、ときどき見たことのない光が差しこんでくる。',
-      '――あの光の向こうには、何があるんだろう。',
-    ]), 1200);
+
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (IS_TOUCH) {
@@ -410,23 +405,15 @@ async function init() {
       talkHint.classList.toggle('show', started && near);
       if (started && near && (input.pressed('KeyF') || talkTap)) {
         narration.say(npc.talk(), { interrupt: true });
-        bubble.show(npc.talkIndex >= 5 ? 'ケロ…' : 'ケロケロ');
+        bubble.show('ケロケロ');
       }
       talkTap = false;
-      if (started && !story.metNpc && d < 0.8) {
-        story.metNpc = true;
-        if (!narration.speaking) narration.say(['池のまんなかの蓮の葉に、幼なじみがいつものように座っている。']);
-      }
       const onPath = pathFactor(frog.pos.x, frog.pos.z) > 0.3;
       if (started && onPath && frog.pos.z < -3.2 && !story.leaving1) {
         story.leaving1 = true;
         npc.croak();
         bubble.show('ケロ');
-        narration.say(['背中のほうで、ケロ、とひとつだけ声がした。', '振り返らなくても、だれの声かはわかっていた。'], { interrupt: true });
-      }
-      if (started && onPath && frog.pos.z < -11 && !story.leaving2) {
-        story.leaving2 = true;
-        narration.say(['井の中の蛙、大海を知らず。', 'されど、空の深さを知る。', '――そして今日、一匹のカエルが池を出る。'], { interrupt: true });
+        narration.say(['背中のほうで、ケロ、とひとつだけ声がした。'], { interrupt: true });
       }
     }
     if (!leaving) {

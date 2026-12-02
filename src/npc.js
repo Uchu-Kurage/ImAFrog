@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { FrogModel } from './frog/model.js';
 
-const TALKS = [
-  ['幼なじみは顔を上げて、ケロケロ、と小さく鳴いた。', '『また北の光を見てたんでしょう。……知ってるよ。小さいころから、ずっとそうだったもん』'],
-  ['ケロケロ。蓮の葉がかすかに揺れる。', '『海ってね、この池が千も万も集まったくらい大きいんだって。……こわくないの？』'],
-  ['幼なじみは、しばらく黙って水面を見ていた。', '『引きとめたりしないよ。きみの目は、もうあっちを見てるから』'],
-  ['ケロ、ケロ。少しだけ、いつもより高い声だった。', '『いつか、見てきた海の話を聞かせてね。わたしは、ここで待ってる』'],
-  ['『……いってらっしゃい』'],
+// 調べたときの描写：見えるしぐさだけを、第三者の目線で短く（気持ちは説明しない）
+const LOOKS = [
+  ['ケロケロ、と小さく鳴いた。こちらを見ているようだ。'],
+  ['北の岩のすきまのほうを、じっと見つめている。'],
+  ['何か言いかけて、やめたようだ。'],
+  ['喉をふくらませて、ケロ、と鳴いた。いつもより少しだけ高い声だ。'],
+  ['いつもと同じ葉の上で、いつもと同じように座っている。'],
 ];
 
 export class Npc {
@@ -19,7 +20,8 @@ export class Npc {
     this.model.skinned.material.color.set(0xfff0c0);
     this.pos = new THREE.Vector3(x, y + 0.015, z);
     this.model.root.position.copy(this.pos);
-    this.yaw = Math.PI * 0.85;
+    this.yaw = Math.PI * 0.15;
+    this.homeYaw = this.yaw;
     scene.add(this.model.root);
     this.sfx = sfx;
     this.talkIndex = 0;
@@ -38,10 +40,10 @@ export class Npc {
     this.sfx?.croak(1.25);
   }
 
-  // 話しかけられた：こちらを向いて鳴き、心の声を返す
+  // 調べられた：こちらを向いて鳴き、様子の描写を返す（最後の一文はくり返し）
   talk() {
     this.croak();
-    const lines = TALKS[Math.min(this.talkIndex, TALKS.length - 1)];
+    const lines = LOOKS[Math.min(this.talkIndex, LOOKS.length - 1)];
     this.talkIndex++;
     return lines;
   }
@@ -55,6 +57,12 @@ export class Npc {
       this.yaw += diff * (1 - Math.exp(-dt * (this.croakT >= 0 ? 6 : 1.5)));
       this.anim.look = playerPos;
     } else {
+      // ひとりのときは、ときどき北の光のほうを眺める
+      this.gazeT = (this.gazeT ?? 4) - dt;
+      if (this.gazeT <= 0) { this.gazing = !this.gazing; this.gazeT = this.gazing ? 4 + Math.random() * 4 : 6 + Math.random() * 8; }
+      const want = this.gazing ? Math.PI : this.homeYaw;
+      let diff = ((want - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      this.yaw += diff * (1 - Math.exp(-dt * 0.6));
       this.anim.look = null;
     }
     if (this.croakT >= 0) {

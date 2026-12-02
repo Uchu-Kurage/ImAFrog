@@ -33,7 +33,7 @@ export class Narration {
       this.el.textContent = line.slice(0, i);
       await wait(55);
     }
-    await wait(Math.max(1800, line.length * 95));
+    await wait(Math.max(2200, line.length * 110));
     if (tk !== this.token) return;
     this.el.classList.remove('show');
     await wait(500);
