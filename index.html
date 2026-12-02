@@ -13,7 +13,7 @@
   <link rel="icon" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Zen+Old+Mincho:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -43,6 +43,7 @@
         <li><kbd>C</kbd><span>壁から手を離す</span></li>
         <li><kbd>E</kbd><kbd>クリック</kbd><span>舌をのばして虫を捕まえる</span></li>
         <li><kbd>Q</kbd><span>ケロケロ鳴く</span></li>
+        <li><kbd>F</kbd><span>幼なじみに話しかける</span></li>
         <li><kbd>R</kbd><span>スタート地点に戻る</span></li>
         <li><kbd>H</kbd><kbd>M</kbd><span>ヘルプ表示 ／ 音のオン・オフ</span></li>
       </ul>
@@ -57,10 +58,11 @@
     </svg>
     <div id="charge"><div id="charge-fill"></div></div>
     <div id="help">
-      WASD 移動 ・ Space 溜めジャンプ ・ Shift ぴょんぴょん ・ E/クリック 舌 ・ Q 鳴く ・ C 手を離す ・ R 戻る ・ M 音
+      WASD 移動 ・ Space 溜めジャンプ ・ Shift ぴょんぴょん ・ E/クリック 舌 ・ Q 鳴く ・ F 話す ・ C 手を離す ・ R 戻る ・ M 音
     </div>
     <div id="status"></div>
     <div id="bugs">虫 0 匹</div>
+    <div id="talk-hint"><kbd class="pc">F</kbd>話しかける</div>
     <canvas id="minimap" width="264" height="264"></canvas>
   </div>
 

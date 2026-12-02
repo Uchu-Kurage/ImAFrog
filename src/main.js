@@ -25,6 +25,8 @@ import { FrogController } from './frog/controller.js';
 import { CameraRig } from './camera.js';
 import { Input, IS_TOUCH } from './input.js';
 import { setupTouch } from './touch.js';
+import { Npc } from './npc.js';
+import { Narration, Bubble } from './narration.js';
 import { Flies } from './world/flies.js';
 import { Sfx } from './audio.js';
 
@@ -181,6 +183,7 @@ async function init() {
 
   let plants = { drips: [] };
   let startLeaf = null;
+  let pondCenter = null;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
@@ -218,6 +221,7 @@ async function init() {
     await progress(0.66, '池をつくっています…');
     createWater(scene, waterNormals, LOW ? 384 : 768, { size: 9, scale: 22 });
     const lotus = createLotus(scene, colliders, { low: LOW, plants: plantAssets });
+    pondCenter = lotus.center;
     plants = { drips: lotus.drips };
     minimap = createMinimap(document.getElementById('minimap'), { range: 5, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
   } else {
@@ -238,13 +242,20 @@ async function init() {
 
   await progress(0.94, 'カエルを起こしています…');
   const input = new Input(renderer.domElement);
-  const frogModel = new FrogModel(await new GLTFLoader().loadAsync('./models/frog.glb'));
+  const frogGltf = await new GLTFLoader().loadAsync('./models/frog.glb');
+  // 幼なじみ（NPC）は主人公のモデルを複製して使うので、主人公より先に作る
+  const npc = MAP === 'pond' && pondCenter ? new Npc(scene, frogGltf, { ...pondCenter, sfx: null }) : null;
+  const frogModel = new FrogModel(frogGltf);
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
   const flies = new Flies(scene, { count: LOW ? 28 : 44 });
   frog.flies = flies;
   const sfx = new Sfx();
+  if (npc) npc.sfx = sfx;
+  const narration = new Narration();
+  const bubble = new Bubble(camera);
+  const story = { metNpc: false, leaving1: false, leaving2: false };
   frog.onEvent = (type, v) => {
     if (type === 'croak') sfx.croak();
     else if (type === 'tongue') sfx.tongue();
@@ -330,7 +341,8 @@ async function init() {
       <li><kbd>ぴょん</kbd><span>オンでぴょんぴょん跳ねて移動</span></li>
       <li><kbd>離す</kbd><span>壁から手を離す</span></li>
       <li><kbd>舌</kbd><span>舌をのばして虫を捕まえる</span></li>
-      <li><kbd>鳴く</kbd><span>ケロケロ鳴く</span></li>`;
+      <li><kbd>鳴く</kbd><span>ケロケロ鳴く</span></li>
+      <li><kbd>話す</kbd><span>幼なじみに話しかける（近くで表示）</span></li>`;
     $('start-cta').textContent = 'タップしてスタート';
   }
   $('start').classList.remove('hidden');
@@ -339,6 +351,12 @@ async function init() {
     if (chosenMap !== MAP) { location.assign(chosenMap === 'meadow' ? '?map=meadow' : './'); return; }
     started = true;
     sfx.init();
+    if (npc) setTimeout(() => narration.say([
+      '森の奥の、光のとどかない小さな池。',
+      'ここで生まれたカエルは、ずっと池の縁だけを世界のすべてだと思ってきた。',
+      'けれど北の岩のすきまから、ときどき見たことのない光が差しこんでくる。',
+      '――あの光の向こうには、何があるんだろう。',
+    ]), 1200);
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (IS_TOUCH) {
@@ -352,7 +370,10 @@ async function init() {
   const staminaEl = $('stamina'), arcEl = $('stamina-arc'), chargeEl = $('charge'), chargeFill = $('charge-fill');
   const helpEl = $('help'), statusEl = $('status');
 
-  window.__game = { frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
+  const talkHint = $('talk-hint');
+  let talkTap = false;
+  talkHint.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); talkTap = true; });
+  window.__game = { npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
   let last = performance.now();
@@ -380,6 +401,34 @@ async function init() {
     frogModel.root.quaternion.copy(frog.quat);
     frogModel.update(dt, frog.anim);
     minimap.update(frog.pos, frog.fwd, flies.flies);
+    // 幼なじみ：話しかける・見送り
+    if (npc) {
+      npc.update(dt, frog.pos);
+      bubble.update(npc.head);
+      const d = npc.distanceTo(frog.pos);
+      const near = d < 0.34 && frog.state !== 'air';
+      talkHint.classList.toggle('show', started && near);
+      if (started && near && (input.pressed('KeyF') || talkTap)) {
+        narration.say(npc.talk(), { interrupt: true });
+        bubble.show(npc.talkIndex >= 5 ? 'ケロ…' : 'ケロケロ');
+      }
+      talkTap = false;
+      if (started && !story.metNpc && d < 0.8) {
+        story.metNpc = true;
+        if (!narration.speaking) narration.say(['池のまんなかの蓮の葉に、幼なじみがいつものように座っている。']);
+      }
+      const onPath = pathFactor(frog.pos.x, frog.pos.z) > 0.3;
+      if (started && onPath && frog.pos.z < -3.2 && !story.leaving1) {
+        story.leaving1 = true;
+        npc.croak();
+        bubble.show('ケロ');
+        narration.say(['背中のほうで、ケロ、とひとつだけ声がした。', '振り返らなくても、だれの声かはわかっていた。'], { interrupt: true });
+      }
+      if (started && onPath && frog.pos.z < -11 && !story.leaving2) {
+        story.leaving2 = true;
+        narration.say(['井の中の蛙、大海を知らず。', 'されど、空の深さを知る。', '――そして今日、一匹のカエルが池を出る。'], { interrupt: true });
+      }
+    }
     if (!leaving) {
       if (MAP === 'pond' && frog.pos.z < -15.5 && pathFactor(frog.pos.x, frog.pos.z) > 0.3) { leaving = true; goMap('?map=meadow'); }
       else if (MAP === 'meadow' && frog.pos.z > 93) { leaving = true; goMap('./'); }

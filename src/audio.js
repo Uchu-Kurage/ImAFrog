@@ -37,10 +37,11 @@ export class Sfx {
   }
 
   // ケロッ・ケロッ（震えるのこぎり波を帯域通過）
-  croak() {
+  croak(pitch = 1) {
     if (!this.ok) return;
     const c = this.ctx, t0 = c.currentTime;
-    for (const [dt, f] of [[0, 210], [0.24, 180]]) {
+    for (const [dt, f0] of [[0, 210], [0.24, 180]]) {
+      const f = f0 * pitch;
       const t = t0 + dt;
       const osc = c.createOscillator();
       osc.type = 'sawtooth';

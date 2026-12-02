@@ -280,8 +280,10 @@ export function createLotus(scene, colliders, { low = false, plants = null } = {
 
   // 浮き葉
   let tries = 0;
-  const floating = [];
-  while (floating.length < (low ? 8 : 12) && tries++ < 3000) {
+  // 池の真ん中の大きな浮き葉（幼なじみのカエルの居場所）
+  const center = { x: 0.05, z: -0.15, r: 0.2 };
+  const floating = [center];
+  while (floating.length < (low ? 9 : 13) && tries++ < 3000) {
     const x = (rnd() - 0.5) * 3.6, z = (rnd() - 0.5) * 3.2;
     const r = 0.1 + rnd() * 0.12;
     if (!inPond(x, z, -0.1)) continue;
@@ -312,6 +314,7 @@ export function createLotus(scene, colliders, { low = false, plants = null } = {
     const r = 0.16 + rnd() * 0.14;
     if (!inPond(x, z)) continue;
     if ([...standing, ...floating].some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r)) continue;
+    if (Math.hypot(x - center.x, z - center.z) < 0.5) continue; // 真ん中の葉の上は空けておく
     standing.push({ x, z, r, h: 0.12 + rnd() * 0.38 });
   }
   const bead = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0, transparent: true, opacity: 0.35, envMapIntensity: 2.5, clearcoat: 1 });
@@ -362,7 +365,7 @@ export function createLotus(scene, colliders, { low = false, plants = null } = {
     let x = 0, z = 0;
     for (let k = 0; k < 200; k++) {
       x = (rnd() - 0.5) * 3; z = (rnd() - 0.5) * 2.6;
-      if (inPond(x, z) && !standing.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 0.05)) break;
+      if (inPond(x, z) && Math.hypot(x - center.x, z - center.z) > 0.4 && !standing.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 0.05)) break;
     }
     const isBud = f >= flowers;
     const H = 0.35 + rnd() * 0.35;
@@ -423,7 +426,7 @@ export function createLotus(scene, colliders, { low = false, plants = null } = {
     }
     scene.add(head);
   }
-  return { pads, drips };
+  return { pads, drips, center: { x: center.x, z: center.z, y: WATER_Y + 0.012, r: center.r } };
 }
 
 // ---------------------------------------------------------------- ポトス
