@@ -351,6 +351,7 @@ async function init() {
     if (chosenMap !== MAP) { location.assign(chosenMap === 'meadow' ? '?map=meadow' : './'); return; }
     started = true;
     sfx.init();
+    intro = { t: 0 };
 
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -371,6 +372,46 @@ async function init() {
   window.__game = { npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
+  // スタート演出：カエルの目の前から上空へ引いて全景を見せ、後ろへ回り込んでいつもの視点へ
+  let intro = null;
+  const INTRO = 5.5;
+  const home = { yaw: rig.yaw, pitch: rig.pitch, dist: rig.dist };
+  const near = { yaw: Math.PI - 0.5, pitch: 0.12, dist: 0.09 };
+  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : 2.5 };
+  // 演出中だけ、カエルの足もとに淡く光る輪を出して居場所を示す
+  const marker = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+    color: 0xfff0c0, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+  }));
+  marker.layers.set(1);
+  marker.renderOrder = 2;
+  scene.add(marker);
+  const ez = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  const mixCam = (a, b, t) => ({ yaw: a.yaw + (b.yaw - a.yaw) * t, pitch: a.pitch + (b.pitch - a.pitch) * t, dist: a.dist * Math.pow(b.dist / a.dist, t) });
+  function updateIntro(dt) {
+    intro.t += dt;
+    const ax = input.axis();
+    const touched = ax.x !== 0 || ax.y !== 0 || input.pressed('Space') || Math.abs(input.mouseDX) + Math.abs(input.mouseDY) > 40;
+    const u = intro.t / INTRO;
+    let c;
+    if (u < 0.4) c = mixCam(near, wide, ez(u / 0.4));
+    else if (u < 0.55) c = wide;
+    else c = mixCam(wide, { ...home, yaw: home.yaw + Math.PI * 2 }, ez((u - 0.55) / 0.45));
+    rig.yaw = c.yaw; rig.pitch = c.pitch; rig.dist = c.dist;
+    // 光の輪：引きはじめに現れ、ゆっくり脈打ち、戻るころに消える
+    const vis = ez((u - 0.08) / 0.15) * (1 - ez((u - 0.62) / 0.2));
+    const pulse = 0.5 + 0.5 * Math.sin(intro.t * 4);
+    marker.position.set(frog.pos.x, frog.pos.y - frog.radius + 0.004, frog.pos.z);
+    marker.scale.setScalar(0.05 + 0.015 * pulse);
+    marker.material.opacity = vis * (0.35 + 0.35 * pulse);
+    rig.curDist = Math.max(rig.curDist, Math.min(c.dist, rig.curDist + dt * 3));
+    if (u >= 1 || touched) {
+      // 操作が入ったら、いつもの距離へなめらかに戻して操作に切りかえ
+      if (u < 1) { rig.dist = home.dist; rig.pitch = Math.min(rig.pitch, 0.6); }
+      else { rig.yaw = home.yaw; }
+      intro = null;
+      marker.material.opacity = 0;
+    }
+  }
   let last = performance.now();
   let dripTimer = 1;
   const lightOffset = SUN_DIR.clone().multiplyScalar(70);
@@ -387,7 +428,8 @@ async function init() {
     globalUniforms.uTime.value += dt;
 
     if (started) {
-      rig.input(input.mouseDX, input.mouseDY, input.wheel);
+      if (intro) updateIntro(dt);
+      else rig.input(input.mouseDX, input.mouseDY, input.wheel);
       frog.update(dt);
       if (input.pressed('KeyH')) helpEl.classList.toggle('hidden');
       if (input.pressed('KeyM')) sfx.toggleMute();
