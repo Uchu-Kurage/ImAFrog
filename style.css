@@ -222,7 +222,7 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
 
 /* 話しかけるヒント */
 #talk-hint {
-  position: absolute; left: 50%; top: 63%; transform: translateX(-50%);
+  position: fixed; z-index: 13; left: 50%; top: 63%; transform: translateX(-50%);
   padding: 6px 16px; border-radius: 999px; font-size: 14px; color: var(--ink);
   background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   opacity: 0; transition: opacity 0.3s; pointer-events: none;

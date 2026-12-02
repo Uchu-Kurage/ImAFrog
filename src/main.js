@@ -367,6 +367,8 @@ async function init() {
   const helpEl = $('help'), statusEl = $('status');
 
   const talkHint = $('talk-hint');
+  // スマホの操作レイヤー（画面全体）より手前に出して、タップできるようにする
+  document.body.appendChild(talkHint);
   let talkTap = false;
   talkHint.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); talkTap = true; });
   window.__game = { npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
