@@ -4,7 +4,8 @@ import { mulberry32 } from '../noise.js';
 import { globalUniforms, patchMaterial } from '../shared.js';
 import { TERRAIN_SIZE, TERRAIN_SEG } from './terrain.js';
 
-export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
+// tall: 草原用の背の高い草（30〜80cm、強い風で波打つ）
+export function createGrass(heightTex, { count = 160000, patch = 18, tall = false } = {}) {
   // 1本の葉：先細りの帯（4分割）
   const segs = 4;
   const pos = [], uv = [], nrm = [], idx = [];
@@ -36,8 +37,8 @@ export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
     offsets[i * 2] = rnd() * patch;
     offsets[i * 2 + 1] = rnd() * patch;
     params[i * 4] = rnd() * Math.PI * 2;                    // 向き
-    params[i * 4 + 1] = 0.08 + Math.pow(rnd(), 1.5) * 0.26;  // 高さ
-    params[i * 4 + 2] = 0.008 + rnd() * 0.01;                // 幅
+    params[i * 4 + 1] = tall ? 0.14 + Math.pow(rnd(), 1.4) * 0.32 : 0.08 + Math.pow(rnd(), 1.5) * 0.26;  // 高さ
+    params[i * 4 + 2] = tall ? 0.004 + rnd() * 0.006 : 0.008 + rnd() * 0.01;                         // 幅
     params[i * 4 + 3] = rnd();                               // 個体差
   }
   geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 2));
@@ -50,8 +51,8 @@ export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
     uFrog: { value: new THREE.Vector3(0, -100, 0) },
   };
 
-  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.85, metalness: 0, envMapIntensity: 0.45 });
-  patchMaterial(mat, 'grass', (shader) => {
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: tall ? 1 : 0.85, metalness: 0, envMapIntensity: tall ? 0.12 : 0.45 });
+  patchMaterial(mat, tall ? 'grass-tall' : 'grass', (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.uniforms.uTime = globalUniforms.uTime;
     shader.uniforms.uSunDir = globalUniforms.uSunDir;
@@ -74,6 +75,9 @@ export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
         float gust = sin(uTime * 0.55 + wxz.x * 0.05 + wxz.y * 0.03) * 0.5 + 0.5;
         float w = sin(uTime * 2.1 + wxz.x * 0.9 + wxz.y * 0.6 + aParams.w * 3.0) * 0.6 + sin(uTime * 3.7 + wxz.x * 2.3) * 0.25;
         vec2 wind = vec2(0.94, 0.33) * (0.15 + gust * 0.45 + w * 0.22 * (0.4 + gust));
+        ${tall ? `// 草原：風下へ寝かせ、波が草の上を渡っていく
+        float wave = sin(uTime * 1.3 - dot(wxz, vec2(0.94, 0.33)) * 0.9) * 0.5 + 0.5;
+        wind = vec2(0.94, 0.33) * (0.35 + wave * 0.75 + w * 0.2);` : ''}
         vec2 lean = bdir * (aParams.w - 0.5) * 0.7;
 
         vec3 tf = vec3(wxz.x, hm.r, wxz.y) - uFrog;
@@ -90,6 +94,7 @@ export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
 
         vec3 baseC = vec3(0.018, 0.035, 0.008);
         vec3 tipC = mix(vec3(0.13, 0.30, 0.035), vec3(0.36, 0.33, 0.08), clamp(hm.b * 0.75 + aParams.w * 0.25 - 0.1, 0.0, 1.0));
+        ${tall ? 'baseC = vec3(0.006, 0.012, 0.003); tipC = mix(vec3(0.045, 0.09, 0.02), vec3(0.13, 0.15, 0.05), aParams.w * 0.7 + wave * 0.3);' : ''}
         vGrassCol = mix(baseC, tipC, smoothstep(0.0, 0.9, t));
         vT = t;
       `)
@@ -104,8 +109,11 @@ export function createGrass(heightTex, { count = 160000, patch = 18 } = {}) {
       .replace('#include <color_fragment>', 'diffuseColor.rgb *= vGrassCol;')
       .replace('#include <normal_fragment_begin>',
         THREE.ShaderChunk.normal_fragment_begin.replace(/normal \*= faceDirection;/, ''))
+      // 背の高い草：青空の環境光をそのまま受けると灰青色に浮くので、間接光を弱めて緑を残す
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        ${tall ? 'reflectedLight.indirectDiffuse *= vec3(0.35, 0.42, 0.28); reflectedLight.indirectSpecular *= 0.08;' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vGrassCol * pow(max(dot(normalize(vViewW), uSunDir), 0.0), 5.0) * vT * 1.2;`);
+        totalEmissiveRadiance += vGrassCol * pow(max(dot(normalize(vViewW), uSunDir), 0.0), 5.0) * vT * ${tall ? '0.5' : '1.2'};`);
   });
 
   const mesh = new THREE.Mesh(geo, mat);

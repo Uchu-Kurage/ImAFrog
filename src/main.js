@@ -90,7 +90,7 @@ async function init() {
           'varying vec3 vDir; uniform vec3 uSun;',
           'void main(){',
           '  vec3 d = normalize(vDir);',
-          '  vec3 col = mix(vec3(0.76, 0.84, 0.92), vec3(0.11, 0.37, 0.88), pow(max(d.y, 0.0), 0.55));',
+          '  vec3 col = mix(vec3(0.62, 0.76, 0.92), vec3(0.06, 0.26, 0.78), pow(max(d.y, 0.0), 0.5));',
           '  float s = max(dot(d, uSun), 0.0);',
           '  col += vec3(1.0, 0.95, 0.85) * (pow(s, 350.0) * 1.1 + pow(s, 40.0) * 0.08);',
           '  gl_FragColor = vec4(col, 1.0);',
@@ -147,8 +147,8 @@ async function init() {
     sun.color.set(0xffd9a0);
     renderer.toneMappingExposure = 0.6;
   }
-  if (MAP === 'meadow') { sun.intensity = 2.9; sun.color.set(0xfff3e0); scene.environmentIntensity = 0.55; renderer.toneMappingExposure = 0.62; }
-  if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '草原の丘を、カエルになって歩き回ろう。南の岩の間から池へ帰れる。';
+  if (MAP === 'meadow') { sun.intensity = 3.2; sun.color.set(0xfff3e0); scene.environmentIntensity = 0.3; hemi.intensity = 0.1; renderer.toneMappingExposure = 0.5; }
+  if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '鉄塔の立つ夏の草原。南の岩の間から池へ帰れる。';
   let chosenMap = MAP;
   document.querySelectorAll('.map-btn').forEach((b) => {
     b.classList.toggle('sel', b.dataset.map === MAP);
@@ -227,14 +227,16 @@ async function init() {
   } else {
     await progress(0.5, '草原をひろげています…');
     const meadow = createMeadow(scene, colliders, { low: LOW });
-    minimap = createMinimap(document.getElementById('minimap'), { range: 120, trees: meadow.trees, rocks: meadow.rocks, tower: meadow.tower });
+    minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, trees: meadow.trees, rocks: meadow.rocks });
   }
   const fx = new WaterFx(scene);
   const pollen = MAP === 'meadow' ? createPollen(LOW ? 400 : 1200) : createPollen(LOW ? 250 : 600, 7);
   if (MAP !== 'meadow') scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
 
   await progress(0.74, '草を生やしています…');
-  const grass = createGrass(buildGrassTexture(), { count: LOW ? 70000 : 240000 });
+  const grass = createGrass(buildGrassTexture(), MAP === 'meadow'
+    ? { count: LOW ? 80000 : 200000, patch: 11, tall: true }
+    : { count: LOW ? 70000 : 240000 });
   scene.add(grass.mesh);
 
   await progress(0.82, '当たり判定を計算しています…');
@@ -270,8 +272,9 @@ async function init() {
     }
   };
   if (MAP === 'pond') frog.respawn(startLeaf.x, startLeaf.z, new THREE.Vector3(0, 0, -1), startLeaf.y + 0.03);
-  else frog.respawn(0, 88, new THREE.Vector3(0, 0, -1));
+  else frog.respawn(0, 2.0, new THREE.Vector3(0, 0, -1));
   const rig = new CameraRig(camera, collider);
+  if (MAP === 'meadow') { rig.dist = 0.48; rig.pitch = 0.3; } // 草の上から見る
   rig.snap(frog.pos);
 
   // 接地影（小さなカエルを地面になじませる）
@@ -379,7 +382,7 @@ async function init() {
   const INTRO = 5.5;
   const home = { yaw: rig.yaw, pitch: rig.pitch, dist: rig.dist };
   const near = { yaw: Math.PI - 0.5, pitch: 0.12, dist: 0.09 };
-  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : 2.5 };
+  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : 1.0 };
   // 演出中だけ、カエルの足もとに淡く光る輪を出して居場所を示す
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
     color: 0xfff0c0, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
@@ -462,7 +465,7 @@ async function init() {
     }
     if (!leaving) {
       if (MAP === 'pond' && frog.pos.z < -15.5 && pathFactor(frog.pos.x, frog.pos.z) > 0.3) { leaving = true; goMap('?map=meadow'); }
-      else if (MAP === 'meadow' && frog.pos.z > 93) { leaving = true; goMap('./'); }
+      else if (MAP === 'meadow' && frog.pos.z > 3.25 && Math.abs(frog.pos.x) < 0.7) { leaving = true; goMap('./'); }
     }
     rig.update(dt, frog.pos, frog.up);
 
@@ -477,7 +480,7 @@ async function init() {
     // 草の中心はカメラの少し前
     camera.getWorldDirection(grassCenter);
     grassCenter.y = 0;
-    grassCenter.normalize().multiplyScalar(6).add(camera.position);
+    grassCenter.normalize().multiplyScalar(MAP === 'meadow' ? 2.2 : 6).add(camera.position);
     grass.update(grassCenter, frog.pos);
     pollen.update(camera.position, renderer.getPixelRatio() * innerHeight / 900 * 2.5);
     su.time.value += dt;

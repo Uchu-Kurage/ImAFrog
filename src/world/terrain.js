@@ -37,8 +37,10 @@ export function clampRadius(x, z) {
 export const WALK_PD = 2.85;
 export function confine(pos) {
   if (activeMap === 'meadow') {
+    // 草原も池と同じくらいの広さ（半径約3m）。南の端の岩の間だけ少し先へ（池へ帰る）
+    const lim = pos.z > 2.2 && Math.abs(pos.x) < 0.7 ? 3.4 : 3.0;
     const r = Math.hypot(pos.x, pos.z);
-    if (r > 115) { pos.x *= 115 / r; pos.z *= 115 / r; }
+    if (r > lim) { pos.x *= lim / r; pos.z *= lim / r; }
     return;
   }
   if (pathFactor(pos.x, pos.z) > 0.5 && pos.z < -1.5) {
