@@ -35,6 +35,9 @@ export function clampRadius(x, z) {
 
 // 池のマップで歩ける範囲：池の縁から数十cmの帯と、北の小道だけ
 export const WALK_PD = 2.85;
+// ギミック（筧・トンネル）が足す、歩ける範囲
+const walkZones = [];
+export function addWalkZone(fn) { walkZones.push(fn); }
 export function confine(pos) {
   if (activeMap === 'meadow') {
     // 草原も池と同じくらいの広さ（半径約3m）。南の端の岩の間だけ少し先へ（池へ帰る）
@@ -43,6 +46,7 @@ export function confine(pos) {
     if (r > lim) { pos.x *= lim / r; pos.z *= lim / r; }
     return;
   }
+  if (walkZones.some((f) => f(pos.x, pos.z))) return;
   if (pathFactor(pos.x, pos.z) > 0.5 && pos.z < -1.5) {
     if (pos.z < -17) pos.z = -17;
     return;

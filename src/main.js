@@ -13,7 +13,8 @@ import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, path
 import { createGrass } from './world/grass.js';
 import { createTrees, createMushroomsAt } from './world/trees.js';
 import { loadPondPhotos, loadLeafCluster, loadPlants } from './photoTextures.js';
-import { createMossyRocks, createGravel, createLotus, createPothos, createCanopy } from './world/garden.js';
+import { gimmickLayout, createSlide, createTunnel } from './world/gimmicks.js';
+import { createMossyRocks, rockTop, createGravel, createLotus, createPothos, createCanopy } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
@@ -183,6 +184,7 @@ async function init() {
 
   let plants = { drips: [] };
   let startLeaf = null;
+  let gimLayout = null, gimRock = null, slide = null, tunnel = null;
   let pondCenter = null;
   let minimap;
   if (MAP === 'pond') {
@@ -191,7 +193,9 @@ async function init() {
     const scannedRocks = (await new GLTFLoader().loadAsync('./models/rocks.glb')).scene;
     const plantAssets = await loadPlants(new GLTFLoader());
     const treeSpots = [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }];
-    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock, scannedRocks, { wall: true, avoid: treeSpots });
+    gimLayout = gimmickLayout();
+    const rocks = createMossyRocks(scene, colliders, rockDetail, photos.rock, scannedRocks, { wall: true, avoid: treeSpots, blocked: gimLayout.blocked, extra: gimLayout.extraRocks });
+    gimRock = rocks.find((r) => r.tag === 'slideRock');
     createGravel(scene, { low: LOW });
 
     await progress(0.55, '木を育てています…');
@@ -230,6 +234,11 @@ async function init() {
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, trees: meadow.trees, rocks: meadow.rocks });
   }
   const fx = new WaterFx(scene);
+  if (MAP === 'pond') {
+    // ギミック：竹の筧（滑り台）と、岩壁の割れ目の奥の隠し部屋
+    slide = createSlide(scene, colliders, gimLayout, rockTop(gimRock), fx);
+    tunnel = createTunnel(scene, colliders, gimLayout, photos.rock, { low: LOW });
+  }
   const pollen = MAP === 'meadow' ? createPollen(LOW ? 400 : 1200) : createPollen(LOW ? 250 : 600, 7);
   if (MAP !== 'meadow') scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
 
@@ -253,6 +262,15 @@ async function init() {
   const frog = new FrogController(collider, input, camera, fx);
   const flies = new Flies(scene, { count: LOW ? 28 : 44 });
   frog.flies = flies;
+  if (slide) frog.slides.push(slide);
+  if (tunnel) {
+    // 隠し部屋には虫が集まっている
+    flies.flies.slice(0, 6).forEach((f, i) => {
+      const a = (i / 6) * Math.PI * 2;
+      f.anchor.set(tunnel.room.x + Math.cos(a) * 0.12, tunnel.room.y + 0.06 + (i % 3) * 0.03, tunnel.room.z + Math.sin(a) * 0.12);
+      f.pos.copy(f.anchor);
+    });
+  }
   const sfx = new Sfx();
   if (npc) npc.sfx = sfx;
   const narration = new Narration();
@@ -264,6 +282,7 @@ async function init() {
     else if (type === 'gulp') sfx.gulp();
     else if (type === 'splash') sfx.splash(v);
     else if (type === 'land') sfx.land(v);
+    else if (type === 'slide') sfx.splash(0.25);
     else if (type === 'catch') {
       const el = $('bugs');
       el.textContent = `虫 ${v} 匹`;
@@ -374,7 +393,7 @@ async function init() {
   document.body.appendChild(talkHint);
   let talkTap = false;
   talkHint.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); talkTap = true; });
-  window.__game = { npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
+  window.__game = { slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
   // スタート演出：カエルの目の前から上空へ引いて全景を見せ、後ろへ回り込んでいつもの視点へ
@@ -485,6 +504,7 @@ async function init() {
     pollen.update(camera.position, renderer.getPixelRatio() * innerHeight / 900 * 2.5);
     su.time.value += dt;
     fx.update(dt);
+    if (slide) slide.update(dt);
     flies.update(dt, frog.pos);
     // カメラ近くの葉先からときどき雫が落ちる
     dripTimer -= dt;

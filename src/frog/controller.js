@@ -48,6 +48,8 @@ export class FrogController {
     this.onEvent = () => {};
     this.tongue = { t: -1, target: new THREE.Vector3(), caught: false, fly: -1 };
     this.lookPos = new THREE.Vector3();
+    this.slides = [];
+    this.slide = null;
     this.anim = {
       state: 'air', wall: false, move: 0, speed: 0, crouch: 0, squash: 0, vel: new THREE.Vector3(),
       airT: 0, vy: 0, kick: 1, croak: 0, tongue: this.tongue, look: null,
@@ -163,7 +165,7 @@ export class FrogController {
     if (inp.pressed('KeyR')) this.respawn(this.spawn.x, this.spawn.z, this.fwd, this.spawnY);
 
     // 溜めジャンプ（地上・壁・水中のみ）
-    const grounded = this.state !== 'air';
+    const grounded = this.state === 'stick' || this.state === 'swim';
     if (inp.down('Space') && grounded) {
       this.charging = true;
       this.charge = Math.min(1, this.charge + dt / 0.65);
@@ -174,8 +176,10 @@ export class FrogController {
       this.charge = 0;
     }
 
+    if (this.state !== 'slide' && this.slides.length) this.checkSlide();
     if (this.state === 'stick') this.updateStick(dt);
     else if (this.state === 'swim') this.updateSwim(dt);
+    else if (this.state === 'slide') this.updateSlide(dt);
     else this.updateAir(dt);
 
     // 世界の外に出ない・地面の下にもぐらない
@@ -447,12 +451,72 @@ export class FrogController {
     this.normal.copy(WORLD_UP);
   }
 
+  // 筧（半割りの竹）の内側に入ったら滑りはじめる
+  checkSlide() {
+    for (const sl of this.slides) {
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < sl.samples.length; i += 2) {
+        const d = sl.samples[i].C.distanceToSquared(this.pos);
+        if (d < bd) { bd = d; best = i; }
+      }
+      const s = best / (sl.samples.length - 1);
+      const smp = sl.samples[best];
+      // 竹の軸からの距離が半径より内側で、軸より下（樋の中）にいる
+      if (s < 0.9 && Math.sqrt(bd) < sl.R && this.pos.y < smp.C.y + RADIUS) {
+        this.state = 'slide';
+        this.slide = { sl, s, speed: Math.max(0.15, this.vel.dot(smp.T)), phi: 0, phiV: 0 };
+        this.charging = false;
+        this.charge = 0;
+        this.onEvent('slide');
+        return;
+      }
+    }
+  }
+
+  updateSlide(dt) {
+    const S = this.slide, sl = S.sl;
+    const f = S.s * (sl.samples.length - 1);
+    const i0 = Math.min(sl.samples.length - 2, Math.floor(f)), k = f - i0;
+    const A = sl.samples[i0], B = sl.samples[i0 + 1];
+    const T = _v.copy(A.T).lerp(B.T, k).normalize();
+    // 重力で加速し、水の抵抗で頭打ち
+    S.speed = Math.max(0.1, S.speed + (-GRAVITY * T.y - 0.7 * S.speed) * dt);
+    S.s += (S.speed * dt) / sl.len;
+    // 左右の入力で樋の中を少し振れる
+    const ax = this.input.axis().x;
+    S.phiV += (-S.phi * 40 + ax * 10) * dt;
+    S.phiV *= Math.exp(-dt * 5);
+    S.phi = Math.max(-0.9, Math.min(0.9, S.phi + S.phiV * dt));
+    const C = _w.copy(A.C).lerp(B.C, k);
+    const side = _x.copy(A.side).lerp(B.side, k).normalize();
+    const n = _z.copy(A.n).lerp(B.n, k).normalize();
+    const dir = _n.copy(side).multiplyScalar(Math.sin(S.phi)).addScaledVector(n, -Math.cos(S.phi));
+    this.pos.copy(C).addScaledVector(dir, sl.R - RADIUS);
+    this.normal.copy(dir).negate();
+    this.vel.copy(T).multiplyScalar(S.speed);
+    this.airT = 0.45; // 手足をたたんで腹ばいで滑る
+    this.anim.move = 0;
+    this.slideRipple = (this.slideRipple || 0) - dt;
+    if (S.s >= 1) {
+      // 先端から飛び出す
+      this.vel.copy(T).multiplyScalar(S.speed).addScaledVector(WORLD_UP, 0.35);
+      this.normal.copy(WORLD_UP);
+      this.slide = null;
+      this.leave(0.25);
+      this.airT = 0.3;
+      this.onEvent('jump', 0.5);
+    }
+  }
+
   updateOrientation(dt) {
-    const targetUp = this.state === 'stick' ? this.normal : WORLD_UP;
-    this.up.lerp(targetUp, 1 - Math.exp(-dt * (this.state === 'stick' ? 14 : 4))).normalize();
+    const stuck = this.state === 'stick' || this.state === 'slide';
+    const targetUp = stuck ? this.normal : WORLD_UP;
+    this.up.lerp(targetUp, 1 - Math.exp(-dt * (stuck ? 14 : 4))).normalize();
 
     let face = null;
-    if (this.state === 'air') {
+    if (this.state === 'slide') {
+      face = _v.copy(this.vel).normalize();
+    } else if (this.state === 'air') {
       _v.set(this.vel.x, 0, this.vel.z);
       if (_v.lengthSq() > 0.01) face = _v.normalize();
     } else if (this.wish.lengthSq() > 0.01) {

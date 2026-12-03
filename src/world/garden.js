@@ -24,7 +24,7 @@ function wetMat(m) {
   return wetCache.get(m);
 }
 
-export function createMossyRocks(scene, colliders, rockDetail, photo = null, scanned = null, { wall = false, avoid = [] } = {}) {
+export function createMossyRocks(scene, colliders, rockDetail, photo = null, scanned = null, { wall = false, avoid = [], blocked = null, extra = [] } = {}) {
   const rnd = mulberry32(31);
   const mat = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.92, sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x9fd060),
@@ -128,13 +128,18 @@ export function createMossyRocks(scene, colliders, rockDetail, photo = null, sca
       // 小道（ゆるく蛇行）の上には岩の幅も考えて置かない
       const cx = Math.sin(z * 0.35) * 0.35;
       const onPath = z < -1 && Math.abs(x - cx) < 0.6 + w * 0.55;
-      if (!onPath && da > row.gap * 0 - 1 && !avoid.some((t) => Math.hypot(t.x - x, t.z - z) < 0.9)) {
+      if (!onPath && !(blocked && blocked(x, z, w)) && !avoid.some((t) => Math.hypot(t.x - x, t.z - z) < 0.9)) {
         const h = row.h[0] + rnd() * (row.h[1] - row.h[0]);
         placeScanned(x, z, w, h, w * 0.9, 0.05 + ri * 0.1, true);
       }
       a += (w * 0.75) / r;
     }
   });
+  // ギミック用の岩（筧の台など）
+  for (const e of extra) {
+    placeScanned(e.x, e.z, e.w, e.h, e.d, 0.04, false);
+    rocks[rocks.length - 1].tag = e.tag;
+  }
   return rocks;
 }
 
