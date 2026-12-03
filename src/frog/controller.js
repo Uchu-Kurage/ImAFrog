@@ -150,6 +150,19 @@ export class FrogController {
     f.normalize();
     const r = _w.crossVectors(f, n).normalize();
     out.copy(f).multiplyScalar(y).addScaledVector(r, x);
+    // 傾いた面・丸い面（丸太や枝）では、進みながら少しずつてっぺん側へ寄せる。
+    // まっすぐ進んでいるつもりで側面や裏側へ回り込んで落ちる・ぶら下がるのを防ぐ
+    if (n.y > -0.2 && n.y < 0.97 && this.state === 'stick') {
+      _w.set(0, 1, 0).addScaledVector(n, -n.y);
+      const side = _w.lengthSq() > 1e-6 ? _w.normalize() : null;
+      if (side) {
+        // 上り下りの成分は残し、横へずれる成分だけを上へ寄せる
+        const along = out.length();
+        const k = 0.55 * (1 - Math.max(0, n.y - 0.6) / 0.37) * Math.min(1, along);
+        out.addScaledVector(side, k * Math.max(0, 1 - Math.abs(out.clone().normalize().dot(side))));
+        if (out.lengthSq() > 1e-6) out.setLength(Math.min(1, along));
+      }
+    }
     if (out.lengthSq() > 1) out.normalize();
     return out;
   }

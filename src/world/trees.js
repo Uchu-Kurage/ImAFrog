@@ -4,7 +4,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { createNoise3D, createNoise2D, mulberry32 } from '../noise.js';
 import { patchMaterial, windPatch, alphaRoughPatch } from '../shared.js';
 import { tubeGeometry } from './geometry.js';
-import { heightAt, pondDistance, stampGrass } from './terrain.js';
+import { heightAt, pondDistance, stampGrass, pathFactor, WALK_PD } from './terrain.js';
 
 // spots を渡すとその位置に木を立てる（小さな庭池用）。forestR は遠景の森を置く半径の範囲
 export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = null, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1, plants = null }) {
@@ -171,6 +171,14 @@ export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = nul
           // 付け根は幹から盛り上がり、先へ行くほど土にもぐる
           return out.set(px, heightAt(px, pz) + r * (0.55 - 0.9 * t) + (1 - t) ** 3 * R * 0.5, pz);
         };
+        // 草原への小道と、池のまわりの歩ける帯は横切らない（通り道をふさがない）
+        const _rp = new THREE.Vector3();
+        let blocks = false;
+        for (let q = 0; q <= 12 && !blocks; q++) {
+          rootPath(q / 12, _rp);
+          blocks = pathFactor(_rp.x, _rp.z) > 0.15 || pondDistance(_rp.x, _rp.z) < WALK_PD + 0.1;
+        }
+        if (blocks) continue;
         parts.push(tubeGeometry(rootPath, (t) => r0 * (1 - 0.85 * t) * (1 + 0.08 * Math.sin(t * 23 + wig)),
           { lenSegs: 24, radSegs: 10, uRepeat: 1, vScale: 1 / tile }));
       }

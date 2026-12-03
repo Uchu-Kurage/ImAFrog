@@ -1,0 +1,211 @@
+// 自動プレイテスト：決まった道順をカエルに歩かせ、遊びやすさの問題を記録し、決まった構図を撮る
+//   npm run dev を起動した状態で:  node tools/playtest/run.mjs [シナリオ名,...]
+//   結果: tools/playtest/out/report.json と out/*.png
+import { chromium, devices } from 'playwright-core';
+import fs from 'fs';
+import path from 'path';
+
+const URL = process.env.PLAYTEST_URL || 'http://localhost:5199/';
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const OUT = path.resolve('tools/playtest/out');
+const ONLY = process.argv[2] ? process.argv[2].split(',') : null;
+fs.mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch({ headless: true, executablePath: CHROME, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const report = { date: new Date().toISOString(), scenarios: [] };
+
+async function openGame(query = '', ctxOpts = { viewport: { width: 1280, height: 720 } }) {
+  const page = await (await browser.newContext(ctxOpts)).newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const t0 = Date.now();
+  await page.goto(URL + query);
+  await page.waitForSelector('#start:not(.hidden)', { timeout: 150000 });
+  const loadSec = (Date.now() - t0) / 1000;
+  if (ctxOpts.hasTouch) await page.tap('#start'); else await page.click('#start');
+  await page.waitForTimeout(6500); // スタート演出
+  await page.evaluate(installHelpers);
+  return { page, errors, loadSec };
+}
+
+// ページ内の補助関数：目的地へ向かって歩く・異常を記録する・FPS を測る
+function installHelpers() {
+  const g = window.__game;
+  const F = g.frog;
+  window.__pt = { issues: [], frames: 0, t0: performance.now() };
+  const pt = window.__pt;
+  const tick = () => { pt.frames++; requestAnimationFrame(tick); };
+  tick();
+  // 地面の下・範囲外の監視
+  setInterval(() => {
+    const p = F.pos;
+    const h = g.heightAt(p.x, p.z);
+    if (p.y < h - 0.06 && F.state !== 'swim') pt.issues.push({ kind: 'below-ground', at: [p.x, p.y, p.z].map((v) => +v.toFixed(2)) });
+    if (!isFinite(p.x + p.y + p.z)) pt.issues.push({ kind: 'nan-position' });
+  }, 250);
+  // 目的地 (x,z) へ歩く。spd: 'walk' | 'hop'。timeout 秒で届かなければ stuck を記録
+  window.__goto = (x, z, { timeout = 30, near = 0.12, hop = false, label = '', untilState = null } = {}) => new Promise((resolve) => {
+    const keys = F.input.keys;
+    keys.add('KeyW'); if (hop) keys.add('ShiftLeft');
+    const t0 = performance.now();
+    let best = Infinity, lastImprove = t0;
+    const id = setInterval(() => {
+      const dx = x - F.pos.x, dz = z - F.pos.z, d = Math.hypot(dx, dz);
+      g.rig.yaw = Math.atan2(-dx, -dz); g.rig.pitch = 0.3;
+      const now = performance.now();
+      if (d < best - 0.01) { best = d; lastImprove = now; }
+      const done = d < near || (untilState && F.state === untilState), stuck = now - lastImprove > 4000, over = now - t0 > timeout * 1000;
+      if (done || stuck || over) {
+        clearInterval(id); keys.delete('KeyW'); keys.delete('ShiftLeft');
+        if (!done) pt.issues.push({ kind: stuck ? 'stuck' : 'timeout', label, to: [x, z], at: [F.pos.x, F.pos.y, F.pos.z].map((v) => +v.toFixed(2)), dist: +d.toFixed(2), state: F.state });
+        resolve({ ok: done, sec: (now - t0) / 1000, dist: d });
+      }
+    }, 100);
+  });
+  window.__fps = () => { const s = (performance.now() - pt.t0) / 1000; const f = pt.frames / s; pt.frames = 0; pt.t0 = performance.now(); return +f.toFixed(1); };
+}
+
+async function shot(page, name) {
+  await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+}
+
+// 決まった構図（ワールド座標のカメラ位置→注視点）
+async function vista(page, name, pos, look) {
+  await page.evaluate(([p, l]) => {
+    const g = window.__game; g.__rigUpdate = g.__rigUpdate || g.rig.update; g.rig.update = () => {};
+    g.camera.position.set(...p); g.camera.lookAt(...l);
+  }, [pos, look]);
+  await page.waitForTimeout(500);
+  await shot(page, name);
+  await page.evaluate(() => { const g = window.__game; g.rig.update = g.__rigUpdate; });
+}
+
+const scenarios = {
+  // 池の縁を一周（砂利の帯の上の目印を順にたどる）
+  async rim(page) {
+    const pts = await page.evaluate(() => {
+      const g = window.__game, out = [];
+      for (let k = 0; k < 12; k++) {
+        const a = Math.PI / 2 + (k / 12) * Math.PI * 2;
+        let r = 1; while (r < 5 && g.pondDistance(Math.cos(a) * r, Math.sin(a) * r) < 2.45) r += 0.02;
+        out.push([Math.cos(a) * r, Math.sin(a) * r]);
+      }
+      return out;
+    });
+    const legs = [];
+    for (const [i, [x, z]] of pts.entries()) legs.push(await page.evaluate(([x, z, i]) => window.__goto(x, z, { timeout: 25, hop: true, label: `rim-${i}` }), [x, z, i]));
+    await shot(page, 'rim-end');
+    return { legs: legs.filter((l) => l.ok).length + '/' + legs.length };
+  },
+  // 泳いで幼なじみのところへ行き、調べる
+  async npc(page) {
+    const n = await page.evaluate(() => window.__game.npc.pos.toArray());
+    await page.evaluate(() => { const F = window.__game.frog; F.respawn(0.15, 1.9, { x: 0, y: 0, z: -1 }); });
+    await page.waitForTimeout(800);
+    const r = await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 40, near: 0.28, label: 'to-npc' }), [n[0], n[2]]);
+    await page.waitForTimeout(400);
+    const hint = await page.evaluate(() => document.getElementById('talk-hint').classList.contains('show'));
+    await page.keyboard.press('KeyF');
+    await page.waitForTimeout(2500);
+    const text = await page.evaluate(() => document.getElementById('narration').textContent);
+    await shot(page, 'npc');
+    return { reached: r.ok, sec: +r.sec.toFixed(1), hintShown: hint, narration: text };
+  },
+  // 丸太を登って筧に入り、池に着水する
+  async slide(page) {
+    const ramp = await page.evaluate(() => { const s = window.__game.slide.ramp; return [s.bot.x, s.bot.z, s.top.x, s.top.z]; });
+    // プレイヤーがねらうように、丸太の下端の手前（丸太の延長線上）へ寄ってから登る
+    await page.evaluate(([x, z]) => { const F = window.__game.frog; F.respawn(x + 0.25, z + 0.25, { x: -1, y: 0, z: -1 }); }, ramp);
+    await page.waitForTimeout(800);
+    const [bx, bz, tx, tz] = ramp, L = Math.hypot(tx - bx, tz - bz);
+    const a = await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 15, near: 0.06, label: 'to-ramp' }), [bx - (tx - bx) / L * 0.15, bz - (tz - bz) / L * 0.15]);
+    // 丸太の上端の先（筧の中）まで進む
+    const b = await page.evaluate(([bx, bz, tx, tz]) => window.__goto(tx + (tx - bx) * 0.08, tz + (tz - bz) * 0.08, { timeout: 45, near: 0.05, label: 'climb-ramp', untilState: 'slide' }), ramp);
+    const states = await page.evaluate(() => new Promise((res) => {
+      const F = window.__game.frog, seen = new Set(); const t0 = performance.now();
+      const id = setInterval(() => { seen.add(F.state); if (performance.now() - t0 > 6000) { clearInterval(id); res([...seen]); } }, 100);
+    }));
+    await shot(page, 'slide-after');
+    return { toRamp: a.ok, climbSec: +b.sec.toFixed(1), slid: states.includes('slide') || b.dist < 0.05, splashed: states.includes('swim'), states };
+  },
+  // 割れ目を抜けて隠し部屋へ
+  async tunnel(page) {
+    const t = await page.evaluate(() => { const g = window.__game; return { e: g.tunnel.entrance, r: g.tunnel.room }; });
+    await page.evaluate(([x, z]) => { const F = window.__game.frog; F.respawn(x - 0.35, z, { x: 1, y: 0, z: 0 }); }, [t.e.x, t.e.z]);
+    await page.waitForTimeout(800);
+    const a = await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 20, near: 0.08, label: 'to-tunnel' }), [t.e.x, t.e.z]);
+    const b = await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 40, near: 0.15, hop: true, label: 'through-tunnel' }), [t.r.x, t.r.z]);
+    await shot(page, 'tunnel-room');
+    return { toEntrance: a.ok, reachedRoom: b.ok, sec: +(a.sec + b.sec).toFixed(1) };
+  },
+  // 北の小道から草原へ
+  async exit(page) {
+    await page.evaluate(() => { const F = window.__game.frog; F.respawn(0, -2.4, { x: 0, y: 0, z: -1 }); });
+    await page.waitForTimeout(800);
+    const r = await page.evaluate(() => new Promise(async (res) => {
+      const g = window.__game;
+      for (const z of [-3, -4.5, -6, -7.5, -9, -10.5, -12, -13.5, -15, -16.4]) {
+        const x = Math.sin(z * 0.35) * 0.35;
+        const o = await window.__goto(x, z, { timeout: 25, near: 0.2, hop: true, label: `path${z}` });
+        if (!o.ok) return res({ ok: false, z });
+      }
+      res({ ok: true });
+    })).catch((e) => ({ ok: /navigation|destroyed/.test(e.message) })); // 途中で草原へ移った
+    await page.waitForTimeout(3000);
+    return { reachedEnd: r.ok, toMeadow: page.url().includes('map=meadow') };
+  },
+  // 草原：ぐるりと歩いて、南の岩の間から池へ帰る
+  async meadow(page) {
+    const legs = [];
+    for (const [x, z] of [[0, 0], [2.2, -1], [0, -2.5], [-2.2, -1], [-1.5, 1.8], [0, 2.4]]) {
+      legs.push(await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 30, near: 0.2, hop: true, label: `meadow ${x},${z}` }), [x, z]));
+    }
+    await shot(page, 'meadow');
+    await page.evaluate(() => window.__goto(0, 3.4, { timeout: 20, near: 0.1, label: 'meadow-exit' }));
+    await page.waitForTimeout(3000);
+    return { legs: legs.filter((l) => l.ok).length + '/' + legs.length, backToPond: !page.url().includes('map=meadow') };
+  },
+  // 決まった構図（自然らしさの確認用）
+  async vistas(page) {
+    await vista(page, 'v-pond-overview', [0.4, 1.6, 3.2], [0, 0, 0]);
+    await vista(page, 'v-pond-low', [0.2, 0.2, 2.2], [0, 0.12, -1.5]);
+    await vista(page, 'v-north-light', [0, 0.1, 1.2], [0, 0.4, -4]);
+    await vista(page, 'v-west-slide', [-1.2, 0.5, 1.2], [-2.8, 0.4, -0.3]);
+    await vista(page, 'v-east-tunnel', [1.4, 0.35, 0.8], [2.9, 0.15, 0.3]);
+    await vista(page, 'v-south-start', [0.3, 0.35, 0.6], [0.15, 0.1, 2.4]);
+    return {};
+  },
+};
+
+async function runSet(label, query, names, ctxOpts) {
+  const { page, errors, loadSec } = await openGame(query, ctxOpts);
+  for (const name of names) {
+    if (ONLY && !ONLY.includes(name)) continue;
+    const t0 = Date.now();
+    await page.evaluate(() => { window.__pt.issues = []; window.__fps(); });
+    let result;
+    try { result = await scenarios[name](page); } catch (e) { result = { error: e.message }; }
+    const extra = await page.evaluate(() => (window.__fps ? { fps: window.__fps(), issues: window.__pt.issues } : { fps: null, issues: [] })).catch(() => ({ fps: null, issues: [] }));
+    report.scenarios.push({ set: label, name, sec: (Date.now() - t0) / 1000, ...result, ...extra });
+    console.log(`[${label}] ${name}`, JSON.stringify({ ...result, fps: extra.fps, issues: extra.issues.length }));
+    if (name === 'exit' || name === 'meadow') break; // 別のマップへ移るので以降は別ページで
+  }
+  report.scenarios.push({ set: label, name: 'load', loadSec, errors });
+  await page.context().close();
+}
+
+await runSet('pc', '', ['vistas', 'rim', 'npc', 'slide', 'tunnel']);
+if (!ONLY || ONLY.includes('exit')) await runSet('pc', '', ['exit']);
+if (!ONLY || ONLY.includes('meadow')) await runSet('meadow', '?map=meadow', ['meadow']);
+if (!ONLY || ONLY.includes('mobile')) {
+  const { page, errors, loadSec } = await openGame('', { ...devices['iPhone 13 landscape'] });
+  const fps = await page.evaluate(() => new Promise((r) => setTimeout(() => r(window.__fps()), 3000)));
+  await shot(page, 'mobile-start');
+  report.scenarios.push({ set: 'mobile', name: 'start', loadSec, fps, errors });
+  console.log('[mobile] start', JSON.stringify({ loadSec, fps, errors: errors.length }));
+  await page.context().close();
+}
+fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
+await browser.close();
+console.log('report:', path.join(OUT, 'report.json'));

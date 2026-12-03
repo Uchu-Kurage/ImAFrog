@@ -151,18 +151,21 @@ export function createGravel(scene, { low = false } = {}) {
   const count = low ? 2500 : 6000;
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-  const pal = [0x7d776c, 0x6a6359, 0x8f8676, 0x58524a, 0x76695a, 0x857c6e, 0x4f4a43, 0x8a7a64];
+  // 湿った川石の色：灰・茶・苔むした緑がかった色を混ぜる
+  const pal = [0x6b665c, 0x5a544b, 0x7a7266, 0x4a463f, 0x655a4c, 0x726a5e, 0x3f3c36, 0x5c5f48, 0x4d5440];
   const col = new THREE.Color();
   let n = 0;
   for (let tries = 0; n < count && tries < count * 20; tries++) {
     const x = (rnd() - 0.5) * 7, z = (rnd() - 0.5) * 7;
     const gv = gravelFactor(x, z);
     if (gv < 0.4 || rnd() > gv) continue;
-    const s = 0.005 + Math.pow(rnd(), 2.4) * 0.022;
-    e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
+    // 大きさはまちまちに、平たく寝かせて半分ほど地面に埋める
+    const s = 0.004 + Math.pow(rnd(), 3) * 0.026;
+    e.set((rnd() - 0.5) * 0.5, rnd() * 6.28, (rnd() - 0.5) * 0.5);
     q.setFromEuler(e);
-    sc.set(s * (0.9 + rnd() * 0.5), s * (0.45 + rnd() * 0.3), s * (0.8 + rnd() * 0.4));
-    p.set(x, heightAt(x, z) - s * 0.15, z);
+    const flat = 0.3 + rnd() * 0.35;
+    sc.set(s * (0.8 + rnd() * 0.7), s * flat, s * (0.6 + rnd() * 0.6));
+    p.set(x, heightAt(x, z) - s * flat * 0.45, z);
     mesh.setMatrixAt(n, m.compose(p, q, sc));
     mesh.setColorAt(n, col.setHex(pal[Math.floor(rnd() * pal.length)]));
     n++;
@@ -689,7 +692,7 @@ export function createCanopy(scene, { leafMat, leafDepth, sunDir, low = false })
     d.normalize();
     const shell = 1 + (rnd() - 0.5) * 0.18;
     p.set(d.x * R * shell, center.y + Math.max(0, d.y) * Hc * shell + Math.min(0, d.y) * 1.5, d.z * R * shell);
-    if (p.y < heightAt(p.x, p.z) + 0.6) continue;
+    if (p.y < heightAt(p.x, p.z) + 1.5) continue; // 目の高さには垂らさない（紙のような大きな葉の板に見えるため）
     // 太陽の方角の切れ間（縁はぎざぎざに）
     const dir = p.clone().sub(center).normalize();
     const ragged = (rnd() - 0.5) * 0.03;
@@ -697,7 +700,7 @@ export function createCanopy(scene, { leafMat, leafDepth, sunDir, low = false })
     // 葉は内側を向きがちに
     e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
     q.setFromEuler(e);
-    const sc = 1.8 + rnd() * 1.6;
+    const sc = 1.3 + rnd() * 1.2;
     m.compose(p, q, s.set(sc, sc, sc));
     mesh.setMatrixAt(n, m);
     mesh.setColorAt(n, col.setHex(pal[Math.floor(rnd() * pal.length)]));

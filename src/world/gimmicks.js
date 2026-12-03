@@ -39,7 +39,9 @@ export function gimmickLayout() {
   const side2 = new THREE.Vector2(-back2.y, back2.x);
   // 丸太は筧の上端に横から突き当たる：登りきってそのまま進むと、樋のふちを越えて中へ入る
   const step = slideTop.clone().addScaledVector(side2, 0.1).addScaledVector(back2, -0.06);
-  const rampBot = slideTop.clone().addScaledVector(side2, 1.05).addScaledVector(back2, -0.55);
+  // 下端は歩ける砂利の帯の中に置く
+  const rbGuess = slideTop.clone().addScaledVector(side2, 1.05).addScaledVector(back2, -0.55);
+  const rampBot = pointAtPd(Math.atan2(rbGuess.y, rbGuess.x), 2.5);
   const rampLine = [rampBot, step];
   // 割れ目：東の岩壁を抜けて、外側の隠し部屋へ
   const ta = 0.12;
@@ -48,7 +50,7 @@ export function gimmickLayout() {
   const t2 = pointAtPd(ta - 0.01, 4.6);
   const room = pointAtPd(ta, 5.55);
   const tunnelLine = [t0, t1, t2, room];
-  const mouth = pointAtPd(ta, 3.0); // 管の口は岩のすき間の奥に隠す
+  const mouth = pointAtPd(ta, 3.2); // 管の口は岩のすき間の奥に隠す
   return {
     slideTop, slideEnd, rockAt, slideLine, tunnelLine, room, mouth,
     // 岩壁の岩をここに置かない
@@ -276,7 +278,7 @@ export function createSlide(scene, colliders, layout, fx, { scanned, bark }) {
   const stX = layout.step.x, stZ = layout.step.y;
   placeRock(scene, colliders, stX + layout.side2.x * 0.06, stZ + layout.side2.y * 0.06, { w: 0.24, h: y0 - 0.09 - heightAt(stX, stZ), flat: false });
   // 登り道：池の縁から筧の上端へ、斜めに立てかかった太い苔むした丸太（乗って歩ける）
-  const rampR0 = 0.055;
+  const rampR0 = 0.075;
   const rampTop = new THREE.Vector3(stX, y0 - rampR0 * 0.95, stZ);
   const rb = layout.rampBot;
   const rampBot = new THREE.Vector3(rb.x, heightAt(rb.x, rb.y) - rampR0 * 0.5, rb.y);
@@ -521,7 +523,9 @@ export function createTunnel(scene, colliders, layout, rockPhoto, { low = false,
       const m0 = new THREE.Vector3(layout.mouth.x, 0, layout.mouth.y);
       const fwd = m0.clone().sub(a0).normalize();
       const sideE = new THREE.Vector3(-fwd.z, 0, fwd.x);
-      const c = a0.clone().lerp(m0, 0.75);
+      // 岩は砂利の帯（歩ける範囲）にはみ出さない位置に
+      const c2 = pointAtPd(Math.atan2(m0.z, m0.x), 3.12);
+      const c = new THREE.Vector3(c2.x, 0, c2.y);
       const g = heightAt(c.x, c.z);
       for (const sgn of [-1, 1]) {
         const w = 0.42 + Math.random() * 0.12;
@@ -531,7 +535,7 @@ export function createTunnel(scene, colliders, layout, rockPhoto, { low = false,
         r.mesh.rotation.z += sgn * 0.12;
         r.mesh.updateMatrixWorld(true);
         // 手前に小さな岩をこぼす
-        placeRock(scene, colliders, c.x + sideE.x * (off + 0.05) * sgn - fwd.x * 0.28, c.z + sideE.z * (off + 0.05) * sgn - fwd.z * 0.28, { w: 0.16 + Math.random() * 0.08, flat: false });
+        placeRock(scene, colliders, c.x + sideE.x * (off + 0.12) * sgn - fwd.x * 0.12, c.z + sideE.z * (off + 0.12) * sgn - fwd.z * 0.12, { w: 0.14 + Math.random() * 0.06, flat: false });
       }
       placeRock(scene, colliders, c.x + fwd.x * 0.08, c.z + fwd.z * 0.08, { w: 0.62, baseY: g + 0.27, flat: true, rotY: Math.atan2(sideE.x, sideE.z) });
     }

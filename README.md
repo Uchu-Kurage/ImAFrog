@@ -55,3 +55,9 @@ npm run dev      # http://localhost:5173 を開く
 池を囲む岩は 3D スキャンモデル rock_moss_set_01 / 02（Poly Haven, CC0）を `tools/build_rocks.py` で軽くしたもの（`public/models/rocks.glb`）。
 forest_leaves_02 / forest_ground_04 / mossy_rock（Rob Tuytel）、ganges_river_pebbles（Amal Kumar）、mud_forest（eye-candy.xyz）、bark_willow_02（Charlotte Baglioni）。
 木の葉は、ambientCG の葉のスキャン Leaf001（CC0）を `tools/build_leaf_atlas.py` で小枝に並べた画像（`public/textures/leaf_cluster/`）。
+
+## 自動プレイテスト
+
+`npm run dev` を起動した状態で `npm run playtest`（Chrome を使用）。決まった道順をカエルに自動で歩かせ、
+引っかかり・地面の下へのすり抜け・目的地に届かない・エラー・FPS を記録し、決まった構図を撮影します。
+結果は `tools/playtest/out/report.json` とスクリーンショット。シナリオ名を渡すと一部だけ実行できます（例: `npm run playtest -- slide,tunnel`）。
