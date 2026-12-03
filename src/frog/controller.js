@@ -462,7 +462,8 @@ export class FrogController {
       const s = best / (sl.samples.length - 1);
       const smp = sl.samples[best];
       // 竹の軸からの距離が半径より内側で、軸より下（樋の中）にいる
-      if (s < 0.9 && Math.sqrt(bd) < sl.R && this.pos.y < smp.C.y + RADIUS) {
+      // ふちに触れたら入る（軸からの距離が半径＋少し、高さがふちの少し上まで）
+      if (s < 0.9 && Math.sqrt(bd) < sl.R + RADIUS * 0.7 && this.pos.y < smp.C.y + RADIUS * 1.6) {
         this.state = 'slide';
         this.slide = { sl, s, speed: Math.max(0.15, this.vel.dot(smp.T)), phi: 0, phiV: 0 };
         this.charging = false;
