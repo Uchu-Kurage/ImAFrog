@@ -184,13 +184,13 @@ async function init() {
 
   let plants = { drips: [] };
   let startLeaf = null;
-  let gimLayout = null, gimRock = null, slide = null, tunnel = null;
+  let gimLayout = null, gimRock = null, slide = null, tunnel = null, scannedRocks = null;
   let pondCenter = null;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
     await progress(0.42, '苔むした岩を置いています…');
-    const scannedRocks = (await new GLTFLoader().loadAsync('./models/rocks.glb')).scene;
+    scannedRocks = (await new GLTFLoader().loadAsync('./models/rocks.glb')).scene;
     const plantAssets = await loadPlants(new GLTFLoader());
     const treeSpots = [{ x: 4.4, z: -2.6 }, { x: -4.6, z: -2.2 }, { x: -3.6, z: 3.9 }, { x: 2.4, z: -4.9 }, { x: -2.2, z: -5.0 }, { x: 4.6, z: 3.2 }];
     gimLayout = gimmickLayout();
@@ -236,8 +236,8 @@ async function init() {
   const fx = new WaterFx(scene);
   if (MAP === 'pond') {
     // ギミック：竹の筧（滑り台）と、岩壁の割れ目の奥の隠し部屋
-    slide = createSlide(scene, colliders, gimLayout, rockTop(gimRock), fx);
-    tunnel = createTunnel(scene, colliders, gimLayout, photos.rock, { low: LOW });
+    slide = createSlide(scene, colliders, gimLayout, fx, { scanned: scannedRocks, bark: photos.bark });
+    tunnel = createTunnel(scene, colliders, gimLayout, photos.rock, { low: LOW, scanned: scannedRocks });
   }
   const pollen = MAP === 'meadow' ? createPollen(LOW ? 400 : 1200) : createPollen(LOW ? 250 : 600, 7);
   if (MAP !== 'meadow') scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
