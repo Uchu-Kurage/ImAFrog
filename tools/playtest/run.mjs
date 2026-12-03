@@ -199,6 +199,77 @@ async function runSet(label, query, names, ctxOpts) {
   await page.context().close();
 }
 
+// タッチ操作：実際の指の動き（CDP のタッチイベント）でスティック・ジャンプ・ぴょんを試す
+async function touchControls(page, shotName = 'mobile-touch') {
+  const cdp = await page.context().newCDPSession(page);
+  const fingers = new Map();
+  const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers.entries()].map(([id, [x, y]]) => ({ id, x, y })) });
+  const down = async (id, x, y) => { fingers.set(id, [x, y]); await send('touchStart'); };
+  const move = async (id, x, y) => { fingers.set(id, [x, y]); await send('touchMove'); };
+  const up = async (id) => { fingers.delete(id); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [...fingers.entries()].map(([i, [x, y]]) => ({ id: i, x, y })) }); };
+  const st = () => page.evaluate(() => { const F = window.__game.frog; return { x: F.pos.x, y: F.pos.y, z: F.pos.z, state: F.state }; });
+  const center = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel);
+  const vw = page.viewportSize();
+  const out = {};
+  // ボタンが画面内に収まり、指で押せる大きさで、互いに重なっていないか
+  out.buttons = await page.evaluate(() => {
+    const bs = [...document.querySelectorAll('#touch .tbtn')].map((b) => ({ id: b.id, r: b.getBoundingClientRect() }));
+    const bad = [];
+    for (const { id, r } of bs) {
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(id + ':outside');
+      if (Math.min(r.width, r.height) < 36) bad.push(id + ':small');
+    }
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+      const a = bs[i].r, b = bs[j].r;
+      if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push(bs[i].id + 'x' + bs[j].id);
+    }
+    return bad.length ? bad : 'ok';
+  });
+  // スティックを前に倒して2秒歩く
+  const s0 = await st();
+  const sx = vw.width * 0.18, sy = vw.height * 0.7;
+  await down(1, sx, sy);
+  for (let i = 1; i <= 5; i++) await move(1, sx, sy - i * 12);
+  await page.waitForTimeout(2000);
+  await up(1);
+  const s1 = await st();
+  out.stickWalk = +Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(2);
+  // ジャンプボタンを0.5秒押して離す（溜めジャンプ）
+  await page.waitForTimeout(400);
+  const [jx, jy] = await center('#btn-jump');
+  const y0 = (await st()).y;
+  await down(2, jx, jy);
+  await page.waitForTimeout(500);
+  await up(2);
+  let peak = y0, air = false;
+  for (let i = 0; i < 20; i++) { await page.waitForTimeout(40); const s = await st(); peak = Math.max(peak, s.y); if (s.state === 'air') air = true; }
+  out.jump = { air, rise: +(peak - y0).toFixed(3) };
+  await page.waitForTimeout(1200);
+  // ぴょん（切り替え）＋スティックで跳ねて進む。もう一度押して解除（水に落ちていると泳ぐので、歩きより速く進んだかで判定）
+  const [hx, hy] = await center('#btn-hop');
+  await down(3, hx, hy); await up(3);
+  const h0 = await st();
+  await down(1, sx, sy);
+  for (let i = 1; i <= 5; i++) await move(1, sx + i * 10, sy - i * 8);
+  let hopAir = false;
+  for (let i = 0; i < 40; i++) { await page.waitForTimeout(50); if ((await st()).state === 'air') hopAir = true; }
+  await up(1);
+  await down(3, hx, hy); await up(3);
+  const h1 = await st();
+  out.hop = { air: hopAir, dist: +Math.hypot(h1.x - h0.x, h1.z - h0.z).toFixed(2) };
+  out.hopOff = await page.evaluate(() => !window.__game.frog.input.virtual.has('ShiftLeft'));
+  // 右側をドラッグして視点が回るか
+  const yaw0 = await page.evaluate(() => window.__game.rig.yaw);
+  await down(4, vw.width * 0.7, vw.height * 0.4);
+  for (let i = 1; i <= 6; i++) await move(4, vw.width * 0.7 - i * 15, vw.height * 0.4);
+  await up(4);
+  await page.waitForTimeout(200);
+  out.look = +Math.abs((await page.evaluate(() => window.__game.rig.yaw)) - yaw0).toFixed(2);
+  out.ok = out.buttons === 'ok' && out.stickWalk > 0.1 && out.jump.air && out.hop.dist > out.stickWalk * 2.5 && out.hopOff && out.look > 0.05;
+  await shot(page, shotName);
+  return out;
+}
+
 await runSet('pc', '', ['vistas', 'rim', 'npc', 'slide', 'tunnel']);
 if (!ONLY || ONLY.includes('exit')) await runSet('pc', '', ['exit']);
 if (!ONLY || ONLY.includes('meadow')) await runSet('meadow', '?map=meadow', ['meadow']);
@@ -208,7 +279,15 @@ if (!ONLY || ONLY.includes('mobile')) {
   await shot(page, 'mobile-start');
   report.scenarios.push({ set: 'mobile', name: 'start', loadSec, fps, errors });
   console.log('[mobile] start', JSON.stringify({ loadSec, fps, errors: errors.length }));
+  const touch = await touchControls(page);
+  report.scenarios.push({ set: 'mobile', name: 'touch', ...touch });
+  console.log('[mobile] touch', JSON.stringify(touch));
   await page.context().close();
+  const pt = await openGame('', { ...devices['iPhone 13'] });
+  const touchP = await touchControls(pt.page, 'mobile-touch-portrait');
+  report.scenarios.push({ set: 'mobile-portrait', name: 'touch', ...touchP });
+  console.log('[mobile-portrait] touch', JSON.stringify(touchP));
+  await pt.page.context().close();
 }
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
 await browser.close();

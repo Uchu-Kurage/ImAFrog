@@ -94,7 +94,7 @@ export function createGrass(heightTex, { count = 160000, patch = 18, tall = fals
 
         vec3 baseC = vec3(0.018, 0.035, 0.008);
         vec3 tipC = mix(vec3(0.13, 0.30, 0.035), vec3(0.36, 0.33, 0.08), clamp(hm.b * 0.75 + aParams.w * 0.25 - 0.1, 0.0, 1.0));
-        ${tall ? 'baseC = vec3(0.006, 0.012, 0.003); tipC = mix(vec3(0.045, 0.09, 0.02), vec3(0.13, 0.15, 0.05), aParams.w * 0.7 + wave * 0.3);' : ''}
+        ${tall ? 'baseC = vec3(0.008, 0.017, 0.004); tipC = mix(vec3(0.07, 0.15, 0.025), vec3(0.21, 0.23, 0.06), aParams.w * 0.7 + wave * 0.3);' : ''}
         vGrassCol = mix(baseC, tipC, smoothstep(0.0, 0.9, t));
         vT = t;
       `)
@@ -113,7 +113,7 @@ export function createGrass(heightTex, { count = 160000, patch = 18, tall = fals
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         ${tall ? 'reflectedLight.indirectDiffuse *= vec3(0.35, 0.42, 0.28); reflectedLight.indirectSpecular *= 0.08;' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vGrassCol * pow(max(dot(normalize(vViewW), uSunDir), 0.0), 5.0) * vT * ${tall ? '0.5' : '1.2'};`);
+        totalEmissiveRadiance += vGrassCol * pow(max(dot(normalize(vViewW), uSunDir), 0.0), 5.0) * vT * ${tall ? '0.9' : '1.2'};`);
   });
 
   const mesh = new THREE.Mesh(geo, mat);

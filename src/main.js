@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
@@ -91,9 +92,11 @@ async function init() {
           'varying vec3 vDir; uniform vec3 uSun;',
           'void main(){',
           '  vec3 d = normalize(vDir);',
-          '  vec3 col = mix(vec3(0.62, 0.76, 0.92), vec3(0.06, 0.26, 0.78), pow(max(d.y, 0.0), 0.5));',
+          // 真夏の快晴：地平線は白く霞み、天頂は深い青。太陽のまわりは白く飽和してにじむ
+          '  vec3 col = mix(vec3(0.72, 0.84, 0.96), vec3(0.05, 0.27, 0.82), pow(max(d.y, 0.0), 0.45));',
           '  float s = max(dot(d, uSun), 0.0);',
-          '  col += vec3(1.0, 0.95, 0.85) * (pow(s, 350.0) * 1.1 + pow(s, 40.0) * 0.08);',
+          '  col = mix(col, vec3(0.97, 0.98, 1.0), pow(s, 12.0) * 0.4);',
+          '  col += vec3(1.0, 0.97, 0.9) * (smoothstep(0.9993, 0.9996, s) * 14.0 + pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.5);',
           '  gl_FragColor = vec4(col, 1.0);',
           '}',
         ].join('\n'),
@@ -148,7 +151,7 @@ async function init() {
     sun.color.set(0xffd9a0);
     renderer.toneMappingExposure = 0.6;
   }
-  if (MAP === 'meadow') { sun.intensity = 3.2; sun.color.set(0xfff3e0); scene.environmentIntensity = 0.3; hemi.intensity = 0.1; renderer.toneMappingExposure = 0.5; }
+  if (MAP === 'meadow') { sun.intensity = 5.0; sun.color.set(0xfff6e6); scene.environmentIntensity = 0.3; hemi.intensity = 0.12; renderer.toneMappingExposure = 0.62; }
   if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '鉄塔の立つ夏の草原。南の岩の間から池へ帰れる。';
   let chosenMap = MAP;
   document.querySelectorAll('.map-btn').forEach((b) => {
@@ -312,6 +315,8 @@ async function init() {
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: 0.5, samples: LOW ? 28 : 40 });
   godRays.intensity = MAP === 'meadow' ? 0 : 2.2;
   if (params.get('rays') !== '0') composer.addPass(godRays);
+  // 草原：太陽と白い雲がにじむ、眩しい晴天のグレア
+  if (MAP === 'meadow') composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), LOW ? 0.28 : 0.35, 0.6, 1.4));
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
   const gradePass = new ShaderPass({
@@ -331,7 +336,23 @@ async function init() {
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }`,
   });
-  if (MAP !== 'meadow') composer.addPass(gradePass);
+  // 草原用：明るい中間調を持ち上げ、ハイライトを白く飛ばしぎみに（周辺減光なし）
+  const brightPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: gradePass.material.vertexShader,
+    fragmentShader: `
+      uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(l), c, 1.2);
+        c = 1.0 - pow(1.0 - clamp(c, 0.0, 1.0), vec3(1.1));
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
+        c += vec3(0.04, 0.035, 0.0) * smoothstep(0.5, 1.0, l);
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+      }`,
+  });
+  composer.addPass(MAP === 'meadow' ? brightPass : gradePass);
   // 軽量設定はMSAAなし（samples: 0）なので、最後にFXAAで輪郭のジャギを抑える
   let fxaa = null;
   if (LOW) {

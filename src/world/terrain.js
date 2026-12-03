@@ -127,6 +127,7 @@ const UV_SCALE = 1 / 2.5; // 地面ディテールの繰り返し（ワールド
 const cLush = new THREE.Color(0x34501f), cGrass = new THREE.Color(0x4c6a28), cDry = new THREE.Color(0x7d7a40);
 const cDirt = new THREE.Color(0x6b5639), cMud = new THREE.Color(0x372f22), cRock = new THREE.Color(0x77746a);
 const cForest = new THREE.Color(0x34442a);
+const cMLush = new THREE.Color(0x3f6a22), cMSun = new THREE.Color(0x7d9a34), cMDeep = new THREE.Color(0x2a4a1c);
 const cGravel = new THREE.Color(0x9a9282), cGravelD = new THREE.Color(0x5a5348), cGravelW = new THREE.Color(0x7a6a52);
 const cPath = new THREE.Color(0x6a5a42);
 const _g = new THREE.Color();
@@ -134,8 +135,10 @@ const _g = new THREE.Color();
 function groundColor(x, z, h, ny, c) {
   const r = Math.hypot(x, z);
   if (activeMap === 'meadow') {
-    c.copy(cLush).lerp(cGrass, nCol(x * 0.03, z * 0.03) * 0.5 + 0.5);
-    c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.6);
+    // 日を浴びた明るい黄緑と、深い緑のまだら。遠くの丘にも濃淡が出るように大小2つのスケールで
+    c.copy(cMLush).lerp(cMSun, smoothstep(-0.3, 0.5, nCol(x * 0.03, z * 0.03)));
+    c.lerp(cMDeep, smoothstep(0.1, 0.6, nCol(x * 0.008 + 7, z * 0.008)) * 0.6);
+    c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.45);
     c.lerp(cDirt, smoothstep(0.35, 0.1, h));
     c.lerp(cRock, smoothstep(0.82, 0.62, ny));
     return c;

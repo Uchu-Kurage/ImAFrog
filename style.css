@@ -167,7 +167,10 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
   right: calc(16px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top));
 }
 .is-touch #charge { bottom: calc(140px + env(safe-area-inset-bottom)); }
-.is-touch .tbtn.tiny { top: calc(154px + env(safe-area-inset-top)); }
+.is-touch .tbtn.tiny { top: calc(30px + env(safe-area-inset-top)); }
+/* 鳴く・戻るはミニマップの左に並べ、親指のボタン群と離す */
+.is-touch #btn-respawn { right: calc(160px + env(safe-area-inset-right)); }
+.is-touch #btn-croak { right: calc(212px + env(safe-area-inset-right)); }
 
 /* 捕まえた虫の数 */
 #minimap {
@@ -180,7 +183,9 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
 }
 @media (max-width: 640px) {
   #minimap { width: 96px; height: 96px; top: 10px; right: 10px; }
-  .is-touch .tbtn.tiny { top: calc(116px + env(safe-area-inset-top)); }
+  .is-touch .tbtn.tiny { top: calc(38px + env(safe-area-inset-top)); }
+  .is-touch #btn-respawn { right: calc(118px + env(safe-area-inset-right)); }
+  .is-touch #btn-croak { right: calc(168px + env(safe-area-inset-right)); }
 }
 #bugs {
   position: absolute; right: calc(20px + env(safe-area-inset-right)); top: calc(158px + env(safe-area-inset-top));
@@ -190,9 +195,9 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
 }
 #bugs.show { opacity: 1; }
 #bugs.pop { transform: scale(1.18); }
-.is-touch #bugs { right: calc(118px + env(safe-area-inset-right)); top: calc(18px + env(safe-area-inset-top)); }
+.is-touch #bugs { right: calc(266px + env(safe-area-inset-right)); top: calc(34px + env(safe-area-inset-top)); }
+@media (max-width: 640px) { .is-touch #bugs { right: calc(214px + env(safe-area-inset-right)); top: calc(40px + env(safe-area-inset-top)); } }
 #btn-tongue { right: calc(150px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); }
-#btn-croak { right: calc(64px + env(safe-area-inset-right)) !important; }
 
 /* ナレーション（字幕） */
 #narration {

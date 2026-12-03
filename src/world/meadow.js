@@ -132,7 +132,7 @@ function cumulusTexture(seed) {
   blobs.push({ x: W * 0.5, y: base - 60, r: 150 }, { x: W * 0.35, y: base - 50, r: 110 }, { x: W * 0.65, y: base - 45, r: 115 });
   blobs.sort((p, q) => q.y - p.y);
   // 影色の下地
-  g.fillStyle = '#b6c4d8';
+  g.fillStyle = '#c4d2e6';
   for (const b of blobs) { g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill(); }
   // 日の当たる面（左上から）
   for (const b of blobs) {
