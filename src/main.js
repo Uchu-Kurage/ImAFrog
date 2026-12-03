@@ -120,8 +120,8 @@ async function init() {
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
-  const SH = new URLSearchParams(location.search).get('map') === 'meadow' ? 15 : 11.5;
-  sun.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
+  const SH = new URLSearchParams(location.search).get('map') === 'meadow' ? 15 : 8;
+  sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 160 });
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
@@ -177,7 +177,7 @@ async function init() {
 
   await progress(0.25, '地形をつくっています…');
   const colliders = [];
-  for (const m of createTerrain(ground, { innerSeg: LOW ? 256 : 512, photos })) {
+  for (const m of createTerrain(ground, { innerSeg: LOW ? 256 : 384, photos })) {
     scene.add(m);
     colliders.push(m);
   }
@@ -223,7 +223,7 @@ async function init() {
     startLeaf = pothos.start;
 
     await progress(0.66, '池をつくっています…');
-    createWater(scene, waterNormals, LOW ? 384 : 768, { size: 9, scale: 22 });
+    createWater(scene, waterNormals, LOW ? 320 : 512, { size: 9, scale: 22 });
     const lotus = createLotus(scene, colliders, { low: LOW, plants: plantAssets });
     pondCenter = lotus.center;
     plants = { drips: lotus.drips };

@@ -71,11 +71,13 @@ async function shot(page, name) {
 }
 
 // 決まった構図（ワールド座標のカメラ位置→注視点）
-async function vista(page, name, pos, look) {
-  await page.evaluate(([p, l]) => {
+// rel = true なら y は地面からの高さ
+async function vista(page, name, pos, look, rel = false) {
+  await page.evaluate(([p, l, rel]) => {
     const g = window.__game; g.__rigUpdate = g.__rigUpdate || g.rig.update; g.rig.update = () => {};
-    g.camera.position.set(...p); g.camera.lookAt(...l);
-  }, [pos, look]);
+    const y = (q) => (rel ? g.heightAt(q[0], q[2]) : 0) + q[1];
+    g.camera.up.set(0, 1, 0); g.camera.position.set(p[0], y(p), p[2]); g.camera.lookAt(l[0], y(l), l[2]);
+  }, [pos, look, rel]);
   await page.waitForTimeout(500);
   await shot(page, name);
   await page.evaluate(() => { const g = window.__game; g.rig.update = g.__rigUpdate; });
@@ -157,6 +159,8 @@ const scenarios = {
   },
   // 草原：ぐるりと歩いて、南の岩の間から池へ帰る
   async meadow(page) {
+    await vista(page, 'v-meadow-up', [0.3, 0.12, 1.2], [3, 4, -8], true);
+    await vista(page, 'v-meadow-grass', [0, 0.45, 2.2], [0, 0.1, -1], true);
     const legs = [];
     for (const [x, z] of [[0, 0], [2.2, -1], [0, -2.5], [-2.2, -1], [-1.5, 1.8], [0, 2.4]]) {
       legs.push(await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 30, near: 0.2, hop: true, label: `meadow ${x},${z}` }), [x, z]));

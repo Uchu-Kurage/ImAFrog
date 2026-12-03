@@ -5,8 +5,9 @@ import { createNoise2D, mulberry32, fbm2, smoothstep } from '../noise.js';
 export const WATER_Y = 0;
 // 池のマップは小さな庭池（半径約6m）。地形の範囲と解像度もマップごとに切り替える
 export let TERRAIN_SIZE = 520;
-export const TERRAIN_SEG = 512;
-const N = TERRAIN_SEG + 1;
+// 外側の地形の分割数（池は小さいマップなので粗く、草原は広いので細かく）
+export let TERRAIN_SEG = 512;
+let N = TERRAIN_SEG + 1;
 let CELL = TERRAIN_SIZE / TERRAIN_SEG;
 
 const rnd = mulberry32(20241);
@@ -23,8 +24,12 @@ let activeMap = 'pond';
 export function setActiveMap(m) {
   activeMap = m;
   TERRAIN_SIZE = m === 'meadow' ? 520 : 64;
+  TERRAIN_SEG = m === 'meadow' ? 512 : 192;
+  N = TERRAIN_SEG + 1;
+  grassData = new Float32Array(N * N * 4);
   CELL = TERRAIN_SIZE / TERRAIN_SEG;
-  INNER_HALF = m === 'meadow' ? CELL * 79 : CELL * 64; // 池は中心±8mを約3cm間隔に
+  // 中心部（細かいメッシュ）の範囲：外側の頂点にそろえる。池は中心±8m
+  INNER_HALF = m === 'meadow' ? CELL * 79 : CELL * 24;
 }
 export function getActiveMap() { return activeMap; }
 export function clampRadius(x, z) {
@@ -113,7 +118,7 @@ export function heightAt(x, z) {
 }
 
 // 草シェーダー用データ：R=高さ G=草の密度 B=枯れ具合（地形の頂点と1対1）
-const grassData = new Float32Array(N * N * 4);
+let grassData = new Float32Array(N * N * 4);
 
 // 中心部だけ細かいメッシュにして、カエル目線でも起伏がなめらかに見えるようにする
 export let INNER_HALF = CELL * 79; // 外側メッシュの頂点にぴったり合わせる

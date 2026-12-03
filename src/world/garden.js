@@ -657,6 +657,7 @@ export function createPothos(scene, trunks, { low = false, colliders = [], clump
   if (stems.length) {
     const stemMesh = new THREE.Mesh(mergeGeometries(stems), stemMat);
     stemMesh.castShadow = true;
+    stemMesh.layers.set(1);
     scene.add(stemMesh);
   }
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, mats.length);
@@ -668,6 +669,8 @@ export function createPothos(scene, trunks, { low = false, colliders = [], clump
   leaves.castShadow = true;
   leaves.receiveShadow = true;
   leaves.computeBoundingSphere();
+  // 木に巻きつくポトスは水面の反射・屈折には映さない（軽量化。レイヤー1はメインカメラだけが描く）
+  leaves.layers.set(1);
   scene.add(leaves);
   return { leaves: mats.length, start };
 }

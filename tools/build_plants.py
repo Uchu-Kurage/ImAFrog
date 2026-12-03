@@ -186,7 +186,7 @@ save_image('lotus_leaf_normal', normal_from_height(lotus_h, 9.0))
 
 
 def lotus_leaf_mesh(name, cup, wave, seed):
-    rings, segs = 36, 192
+    rings, segs = 18, 96
     r_ = np.random.default_rng(seed)
     ph = r_.random(4) * 6.28
     verts, uvs = [], []
@@ -221,15 +221,15 @@ pu = (px_ + 0.5) / PW * 2 - 1        # -1..1（横）
 pv = (py_ + 0.5) / PH                # 0..1（付け根→先）
 tipness = smooth(0.15, 1.0, pv) ** 1.3
 edge = smooth(0.4, 1.0, np.abs(pu))
-pink = np.clip(tipness * 0.85 + edge * tipness * 0.4, 0, 1)
+pink = np.clip(tipness ** 1.6 * 0.7 + edge * tipness * 0.25, 0, 1) * (0.75 + 0.5 * fbm((PH, PW), 3, 3, seed=6))
 white = np.array([0.97, 0.95, 0.93])
-pinkC = np.array([0.88, 0.36, 0.56])
+pinkC = np.array([0.86, 0.48, 0.62])
 pcol = white * (1 - pink[..., None]) + pinkC * pink[..., None]
 pcol = pcol * (1 - smooth(0.25, 0.0, pv)[..., None] * 0.25) + np.array([0.85, 0.88, 0.55]) * smooth(0.25, 0.0, pv)[..., None] * 0.25
 # 付け根から扇形に広がる細いすじ
 fanx = pu / np.maximum(0.15, np.sin(np.clip(pv, 0.02, 1) * 2.2))
 streak = (np.cos(fanx * 26) * 0.5 + 0.5) ** 6 * smooth(0.05, 0.4, pv)
-pcol = pcol * (1 - 0.22 * streak[..., None] * (0.4 + pink[..., None]))
+pcol = pcol * (1 - 0.08 * streak[..., None] * (0.4 + pink[..., None]))
 pcol *= (0.94 + 0.12 * fbm((PH, PW), 8, 3, seed=5))[..., None]
 img_petal = save_image('lotus_petal_color', pcol)
 MAT_PETAL = material('lotus_petal', img_petal, rough=0.55)
@@ -381,7 +381,7 @@ save_image('pothos_normal', normal_from_height(-lat * 0.5 - mid * 0.8 + vfbm(qu 
 MAT_POTHOS = material('pothos', img_pothos, rough=0.35)
 
 # 葉の板：中央脈で V 字に折れ、先は下へ反る。輪郭は模様のアルファで切り抜く
-rows, cols_ = 30, 21
+rows, cols_ = 10, 7
 W_ = 1.0 / 2.5 * 2.5 * 0.4  # 横幅（模様の X=±1.25 が ±0.5 に対応）
 verts, uvs = [], []
 for i in range(rows + 1):
