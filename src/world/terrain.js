@@ -19,21 +19,24 @@ const nRim = createNoise2D(rnd);
 const nCol = createNoise2D(rnd);
 const nCol2 = createNoise2D(rnd);
 
-// マップ切り替え（池／草原）。地形を作る前に main が決める
+// マップ切り替え（池／草原／バス停）。地形を作る前に main が決める
 let activeMap = 'pond';
+// 草原とバス停は、開けた丘の地形を共有する
+const isOpen = () => activeMap !== 'pond';
 export function setActiveMap(m) {
   activeMap = m;
-  TERRAIN_SIZE = m === 'meadow' ? 520 : 64;
-  TERRAIN_SEG = m === 'meadow' ? 512 : 192;
+  const open = m !== 'pond';
+  TERRAIN_SIZE = open ? 520 : 64;
+  TERRAIN_SEG = open ? 512 : 192;
   N = TERRAIN_SEG + 1;
   grassData = new Float32Array(N * N * 4);
   CELL = TERRAIN_SIZE / TERRAIN_SEG;
   // 中心部（細かいメッシュ）の範囲：外側の頂点にそろえる。池は中心±8m
-  INNER_HALF = m === 'meadow' ? CELL * 79 : CELL * 24;
+  INNER_HALF = open ? CELL * 79 : CELL * 24;
 }
 export function getActiveMap() { return activeMap; }
 export function clampRadius(x, z) {
-  if (activeMap === 'meadow') return 115;
+  if (isOpen()) return 115;
   // 北の小道（草原へ続く）だけ先まで行ける
   return pathFactor(x, z) > 0.5 && z < 0 ? 17 : 6;
 }
@@ -44,9 +47,16 @@ export const WALK_PD = 2.85;
 const walkZones = [];
 export function addWalkZone(fn) { walkZones.push(fn); }
 export function confine(pos) {
+  if (activeMap === 'busstop') {
+    // バス停：歩道（車道の手前の縁石まで）と、うしろの草地。東の踏み分け道だけ草原へ抜けられる
+    const east = Math.abs(pos.z - BUS_PATH_Z) < 0.45 && pos.x > 2.6;
+    pos.x = Math.max(-3.6, Math.min(east ? 4.6 : 3.4, pos.x));
+    pos.z = Math.max(CURB_Z - 0.04, Math.min(2.8, pos.z)); // 縁石の先、停まったバスの横腹に手が届くところまで
+    return;
+  }
   if (activeMap === 'meadow') {
-    // 草原も池と同じくらいの広さ（半径約3m）。南の端の岩の間だけ少し先へ（池へ帰る）
-    const lim = pos.z > 2.2 && Math.abs(pos.x) < 0.7 ? 3.4 : 3.0;
+    // 草原も池と同じくらいの広さ（半径約3m）。南の端の岩の間（池へ）と、北の踏み分け道（バス停へ）だけ少し先へ
+    const lim = Math.abs(pos.x) < 0.7 && (pos.z > 2.2 || pos.z < -2.2) ? 3.4 : 3.0;
     const r = Math.hypot(pos.x, pos.z);
     if (r > lim) { pos.x *= lim / r; pos.z *= lim / r; }
     return;
@@ -66,14 +76,14 @@ export function confine(pos) {
 
 // 池の北から土手を抜けて草原へ向かう小道（0..1）
 export function pathFactor(x, z) {
-  if (activeMap === 'meadow' || z > -1.5) return 0;
+  if (isOpen() || z > -1.5) return 0;
   const cx = Math.sin(z * 0.35) * 0.35; // ゆるく蛇行
   return smoothstep(-1.5, -2.6, z) * (1 - smoothstep(0.45, 0.85, Math.abs(x - cx)));
 }
 
 // 池の縁の砂利の帯（0..1）
 export function gravelFactor(x, z) {
-  if (activeMap === 'meadow') return 0;
+  if (isOpen()) return 0;
   const pd = pondDistance(x, z);
   return smoothstep(1.3, 1.75, pd) * (1 - smoothstep(2.55, 2.85, pd + nFine(x * 3, z * 3) * 0.12));
 }
@@ -113,7 +123,22 @@ function meadowHeightAt(x, z) {
   return h;
 }
 
+// バス停：車道と歩道のまわりは平らに。少し離れると草原と同じなだらかな丘
+export const CURB_Z = -0.95;   // 歩道の縁石（これより北が車道）
+export const SIDEWALK_Y = 0.15; // 歩道の高さ
+export const BUS_PATH_Z = 1.6; // 草原へ帰る踏み分け道（東）
+function busHeightAt(x, z) {
+  const hills = meadowHeightAt(x, z) - 1.0;
+  // 遠くの尾根を道が切り通すところは、法面をゆるく（壁のように切り立たないように）
+  const road = 1 - smoothstep(5, 16 + Math.abs(x) * 0.25, Math.abs(z + 4));
+  const flat = Math.max(1 - smoothstep(10, 30, Math.hypot(x, z)), road);
+  // 車道の下は低く（舗装の板の下に隠れる）、歩道のうしろの草地は歩道と同じくらいの高さ
+  const base = -0.03 + 0.16 * smoothstep(0.55, 0.9, z) + 0.05 * smoothstep(-8.2, -8.8, z);
+  return hills * (1 - flat) + (base + nFine(x * 0.4, z * 0.4) * 0.03 * smoothstep(0.9, 2, z)) * flat;
+}
+
 export function heightAt(x, z) {
+  if (activeMap === 'busstop') return busHeightAt(x, z);
   return activeMap === 'meadow' ? meadowHeightAt(x, z) : pondHeightAt(x, z);
 }
 
@@ -134,14 +159,14 @@ const _g = new THREE.Color();
 
 function groundColor(x, z, h, ny, c) {
   const r = Math.hypot(x, z);
-  if (activeMap === 'meadow') {
+  if (isOpen()) {
     // 日を浴びた明るい黄緑と、深い緑のまだら。遠くの丘にも濃淡が出るように大小2つのスケールで
     c.copy(cMLush).lerp(cMSun, smoothstep(-0.3, 0.5, nCol(x * 0.03, z * 0.03)));
     c.lerp(cMDeep, smoothstep(0.1, 0.6, nCol(x * 0.008 + 7, z * 0.008)) * 0.6);
     c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.45);
     // 足もと（背の高い草の根元）は日が届きにくく、枯れ草まじりの暗い土色
     c.lerp(cMThatch, (1 - smoothstep(4, 9, r)) * (0.6 + 0.25 * nFine(x * 3, z * 3)));
-    c.lerp(cDirt, smoothstep(0.35, 0.1, h));
+    c.lerp(cDirt, activeMap === 'busstop' ? 0.25 : smoothstep(0.35, 0.1, h)); // バス停の草地は平らで低いが、土の色は控えめに
     c.lerp(cRock, smoothstep(0.82, 0.62, ny));
     return c;
   }
@@ -308,8 +333,10 @@ export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i), ny = nor.getY(i);
     const r = Math.hypot(x, z);
-    const meadow = activeMap === 'meadow';
-    let d = (meadow ? smoothstep(0.1, 0.4, h) : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
+    const meadow = isOpen();
+    let d = (activeMap === 'meadow' ? smoothstep(0.1, 0.4, h) : activeMap === 'busstop' ? 1 : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
+    // バス停：車道と歩道には生えない
+    if (activeMap === 'busstop') d *= Math.max(smoothstep(0.8, 1.15, z), smoothstep(-8.0, -8.6, z));
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * (meadow ? 0.07 : 0.6), z * (meadow ? 0.07 : 0.6), 2));
     d *= meadow ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(6, 9, r);
     if (!meadow) d = Math.max(d, 0) * (1 - gravelFactor(x, z)) * (1 - 0.85 * pathFactor(x, z));
@@ -348,7 +375,7 @@ export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
     normalScale: new THREE.Vector2(0.3, 0.3),
     roughness: 0.95,
   });
-  if (!photos && activeMap === 'meadow') {
+  if (!photos && isOpen()) {
     // 草原の地面：真夏の日差しと青空が斜めに照り返して、地面が白っぽい水色に浮くのを抑える（土と枯れ草はほとんど光らない）
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

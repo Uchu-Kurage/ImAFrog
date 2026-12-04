@@ -85,6 +85,45 @@ export class Sfx {
     src.start(t, Math.random() * 0.5); src.stop(t + 0.14);
   }
 
+  // バスのエンジン：低いうなりを鳴らし続け、音量と高さだけ毎フレーム変える
+  engine(level, rev) {
+    if (!this.ok) return;
+    const c = this.ctx;
+    if (!this.eng) {
+      const o1 = c.createOscillator(); o1.type = 'sawtooth';
+      const o2 = c.createOscillator(); o2.type = 'square';
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 1.5;
+      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const nf = c.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 180; nf.Q.value = 0.7;
+      const ng = c.createGain(); ng.gain.value = 0.5;
+      const gain = c.createGain(); gain.gain.value = 0;
+      o1.connect(lp); o2.connect(lp); src.connect(nf).connect(ng).connect(lp);
+      lp.connect(gain).connect(this.master);
+      o1.start(); o2.start(); src.start();
+      this.eng = { o1, o2, gain, lp };
+    }
+    const t = c.currentTime, e = this.eng;
+    const f = 34 + rev * 40;
+    e.o1.frequency.setTargetAtTime(f, t, 0.3);
+    e.o2.frequency.setTargetAtTime(f * 1.51, t, 0.3);
+    e.lp.frequency.setTargetAtTime(180 + rev * 260, t, 0.3);
+    e.gain.gain.setTargetAtTime(level * 0.22, t, 0.15);
+  }
+
+  // ドアの開け閉め：プシューという空気の音
+  busDoor() {
+    if (!this.ok) return;
+    const c = this.ctx, t = c.currentTime;
+    const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400;
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.16, t + 0.05);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    src.connect(hp).connect(env).connect(this.master);
+    src.start(t); src.stop(t + 1.2);
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

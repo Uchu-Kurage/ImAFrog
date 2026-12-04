@@ -157,6 +157,59 @@ const scenarios = {
     await page.waitForTimeout(3000);
     return { reachedEnd: r.ok, toMeadow: page.url().includes('map=meadow') };
   },
+  // バス停：自動販売機をよじ登ってレバーの上のアマガエルに会い、停まったバスに跳びついて乗っていく
+  async busstop(page) {
+    await vista(page, 'v-bus-overview', [1.6, 1.3, -2.2], [-1.2, 0.6, 0.6]);
+    const npcPos = await page.evaluate(() => { const n = window.__game.npc.pos; return [n.x, n.y, n.z]; });
+    await vista(page, 'v-bus-vmfrog', [npcPos[0] + 0.12, npcPos[1] + 0.06, npcPos[2] - 0.18], [npcPos[0], npcPos[1], npcPos[2]]);
+    // 自販機の前まで歩き、前面をよじ登る
+    const climb = await page.evaluate(async ([nx, ny, nz]) => {
+      const g = window.__game, F = g.frog;
+      await window.__goto(nx + 0.07, nz - 0.12, { timeout: 30, near: 0.04, label: 'to-vm' });
+      const keys = F.input.keys; keys.add('KeyW');
+      const t0 = performance.now();
+      let maxY = 0;
+      while (performance.now() - t0 < 25000) {
+        g.rig.yaw = Math.PI; g.rig.pitch = 0.3; // レバーの横をまっすぐ登る
+        maxY = Math.max(maxY, F.pos.y);
+        if (g.npc.distanceTo(F.pos) < 0.3) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      keys.delete('KeyW');
+      await new Promise((r) => setTimeout(r, 300));
+      const hint = document.getElementById('talk-hint').classList.contains('show');
+      F.input.justPressed.add('KeyF');
+      await new Promise((r) => setTimeout(r, 400));
+      return { reached: g.npc.distanceTo(F.pos) < 0.34, maxY: +maxY.toFixed(2), sec: +((performance.now() - t0) / 1000).toFixed(1), hint, narration: document.getElementById('narration').textContent };
+    }, npcPos);
+    await shot(page, 'busstop-vm');
+    // バスを停留所に呼び、縁石から跳びつく
+    const ride = await page.evaluate(async () => {
+      const g = window.__game, F = g.frog, bus = g.bus;
+      bus.t = bus.T.gone + bus.T.arrive + 0.5;
+      await new Promise((r) => setTimeout(r, 600));
+      F.respawn(0.2, -0.7, { x: 0, y: 0, z: -1 }, 0.2);
+      g.rig.yaw = 0; g.rig.pitch = 0.25;
+      await new Promise((r) => setTimeout(r, 800));
+      const keys = F.input.keys;
+      keys.add('KeyW'); keys.add('Space');
+      await new Promise((r) => setTimeout(r, 450));
+      keys.delete('Space');
+      let onBus = false;
+      for (let i = 0; i < 30 && !onBus; i++) { await new Promise((r) => setTimeout(r, 100)); onBus = F.platform === bus.part; }
+      keys.delete('KeyW');
+      // 少し登ってから、発車を待つ
+      bus.t = bus.T.gone + bus.T.arrive + bus.T.dwell - 2;
+      let stayed = onBus;
+      for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 100)); if (bus.phase === 'depart' && F.platform !== bus.part) stayed = false; }
+      return { onBus, stayed, busX: +bus.x.toFixed(1), frogX: +F.pos.x.toFixed(1) };
+    });
+    await shot(page, 'busstop-ride');
+    await page.waitForTimeout(4000);
+    ride.continued = await page.evaluate(() => !!document.getElementById('to-be-continued'));
+    await shot(page, 'busstop-end');
+    return { climb, ride };
+  },
   // 草原：ぐるりと歩いて、南の岩の間から池へ帰る
   async meadow(page) {
     await vista(page, 'v-meadow-up', [0.3, 0.12, 1.2], [3, 4, -8], true);
@@ -312,6 +365,7 @@ async function touchControls(page, shotName = 'mobile-touch') {
 await runSet('pc', '', ['vistas', 'rim', 'npc', 'slide', 'tunnel']);
 if (!ONLY || ONLY.includes('exit')) await runSet('pc', '', ['exit']);
 if (!ONLY || ONLY.includes('meadow')) await runSet('meadow', '?map=meadow', ['meadow']);
+if (!ONLY || ONLY.includes('busstop')) await runSet('busstop', '?map=busstop', ['busstop']);
 if (!ONLY || ONLY.includes('mobile')) {
   const { page, errors, loadSec } = await openGame('', { ...devices['iPhone 13 landscape'] });
   const fps = await page.evaluate(() => new Promise((r) => setTimeout(() => r(window.__fps()), 3000)));

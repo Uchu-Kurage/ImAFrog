@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../noise.js';
-import { heightAt } from './terrain.js';
+import { heightAt, stampGrass } from './terrain.js';
 
 // 近くの鉄塔（右前方）と、遠くの鉄塔（左奥）。電線は2基のあいだを渡る
 const TOWERS = [
@@ -179,11 +179,12 @@ function createClouds(scene) {
 export function createMeadow(scene, colliders) {
   const tower = createTowers(scene, colliders);
   createClouds(scene);
-  // 池への帰り道の目印：南の端の小さな岩2つ
+  // 出口の目印：南の端（池へ）と北の端（バス停へ）に小さな岩2つずつ。北へは草の薄い踏み分け道
   const rocks = [];
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x5f5b52, roughness: 0.95 });
-  for (const sx of [-1, 1]) {
-    const x = sx * 0.85, z = 3.05;
+  for (let z = -1.6; z >= -3.6; z -= 0.15) stampGrass(Math.sin(z * 1.7) * 0.12, z, 0.3, 0.25);
+  for (const [sx, z] of [[-1, 3.05], [1, 3.05], [-1, -3.05], [1, -3.05]]) {
+    const x = sx * 0.85;
     const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 2), rockMat);
     m.position.set(x, heightAt(x, z) + 0.05, z);
     m.scale.y = 0.7;

@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../noise.js';
-import { heightAt, pondDistance, grassDensityAt, WATER_Y, getActiveMap } from './terrain.js';
+import { heightAt, pondDistance, grassDensityAt, WATER_Y, getActiveMap, SIDEWALK_Y } from './terrain.js';
+import { VM } from './busstop.js';
 
 const _c = new THREE.Color();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
@@ -74,7 +75,7 @@ export class Flies {
     dg.fillStyle = grad;
     dg.fillRect(0, 0, 32, 32);
     this.glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({
-      map: new THREE.CanvasTexture(dot), color: 0xfff2c0, size: 0.035, transparent: true, opacity: getActiveMap() === 'meadow' ? 0.12 : 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
+      map: new THREE.CanvasTexture(dot), color: 0xfff2c0, size: 0.035, transparent: true, opacity: getActiveMap() !== 'pond' ? 0.12 : 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     for (const o of [this.bodies, this.wings, this.glow]) { o.frustumCulled = false; scene.add(o); }
     this.bodies.castShadow = true;
@@ -85,6 +86,14 @@ export class Flies {
   // 岸辺や草むら、水面の上にすみかを決める
   place(f) {
     const rnd = this.rnd;
+    if (getActiveMap() === 'busstop') {
+      // バス停：半分は自動販売機の灯りのまわりに集まり、残りは歩道のうしろの草むら
+      if (rnd() < 0.55) f.anchor.set(VM.x + (rnd() - 0.5) * 0.9, SIDEWALK_Y + 0.7 + rnd() * 1.1, VM.z - VM.d / 2 - 0.08 - rnd() * 0.3);
+      else { const x = -3.3 + rnd() * 6.6, z = 1.0 + rnd() * 1.7; f.anchor.set(x, heightAt(x, z) + 0.05 + rnd() * 0.25, z); }
+      f.pos.copy(f.anchor);
+      f.prev.copy(f.anchor);
+      return;
+    }
     for (let tries = 0; tries < 200; tries++) {
       const small = getActiveMap() === 'pond';
       const a = rnd() * Math.PI * 2, r = small ? 0.3 + rnd() * 5 : 0.4 + rnd() * 2.5; // 草原は歩ける範囲（半径約3m）の中に

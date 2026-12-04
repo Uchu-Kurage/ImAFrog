@@ -16,6 +16,7 @@ const _mat = new THREE.Matrix4(), _x = new THREE.Vector3(), _z = new THREE.Vecto
 export class FrogController {
   constructor(collider, input, camera, fx) {
     this.collider = collider;
+    this.platform = null; // 貼りついている動く物
     this.input = input;
     this.camera = camera;
     this.fx = fx;
@@ -177,6 +178,15 @@ export class FrogController {
 
     if (inp.pressed('KeyR')) this.respawn(this.spawn.x, this.spawn.z, this.fwd, this.spawnY);
 
+    // 動く物（バス）に貼りついていれば、いっしょに運ばれる
+    if (this.platform && this.state === 'stick') {
+      const pl = this.platform;
+      this.pos.applyMatrix4(pl.delta);
+      this.fwd.applyQuaternion(pl.deltaQ);
+      this.normal.applyQuaternion(pl.deltaQ);
+      this.up.applyQuaternion(pl.deltaQ);
+    }
+
     // 溜めジャンプ（地上・壁・水中のみ）
     const grounded = this.state === 'stick' || this.state === 'swim';
     if (inp.down('Space') && grounded) {
@@ -195,8 +205,10 @@ export class FrogController {
     else if (this.state === 'slide') this.updateSlide(dt);
     else this.updateAir(dt);
 
-    // 世界の外に出ない・地面の下にもぐらない
-    confine(this.pos);
+    // いま貼りついている相手（動く物なら次のフレームで運ばれる）
+    this.platform = this.state === 'stick' ? (this.collider.lastPart ?? null) : null;
+    // 世界の外に出ない・地面の下にもぐらない（バスに乗っている間は範囲の外へも行ける）
+    if (!this.platform) confine(this.pos);
     const g = heightAt(this.pos.x, this.pos.z);
     if (this.pos.y < g - 0.1) { this.pos.y = g + RADIUS; this.vel.y = Math.max(0, this.vel.y); }
 

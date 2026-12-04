@@ -10,7 +10,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
 import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makeBlobTexture } from './textures.js';
-import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor, pondDistance } from './world/terrain.js';
+import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor, pondDistance, CURB_Z, SIDEWALK_Y, BUS_PATH_Z } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees, createMushroomsAt } from './world/trees.js';
 import { loadPondPhotos, loadLeafCluster, loadPlants } from './photoTextures.js';
@@ -20,14 +20,15 @@ import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
 import { createMeadow } from './world/meadow.js';
+import { createBusStop, STOP_X } from './world/busstop.js';
 import { createPollen, WaterFx } from './world/fx.js';
-import { Collider } from './collision.js';
+import { Collider, WorldCollider } from './collision.js';
 import { FrogModel } from './frog/model.js';
 import { FrogController } from './frog/controller.js';
 import { CameraRig } from './camera.js';
 import { Input, IS_TOUCH } from './input.js';
 import { setupTouch } from './touch.js';
-import { Npc } from './npc.js';
+import { Npc, VM_LOOKS } from './npc.js';
 import { Narration, Bubble } from './narration.js';
 import { Flies } from './world/flies.js';
 import { Sfx } from './audio.js';
@@ -45,7 +46,10 @@ async function progress(p, text) {
 }
 
 async function init() {
-  const IS_MEADOW = new URLSearchParams(location.search).get('map') === 'meadow';
+  // マップ：池（はじまり）→ 草原 → バス停。草原とバス停は同じ真夏の晴天
+  const MAP = ['meadow', 'busstop'].includes(params.get('map')) ? params.get('map') : 'pond';
+  const OPEN = MAP !== 'pond';
+  const IS_MEADOW = OPEN;
   if (IS_MEADOW) SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
   patchFog(SUN_DIR, IS_MEADOW ? { gildColor: [0.95, 0.97, 1.0], gildAmt: 0.3, addColor: [0.9, 0.95, 1.0], addAmt: 0.4 } : undefined);
   // --- レンダラー ---
@@ -75,7 +79,7 @@ async function init() {
   su.mieCoefficient.value = 0.004;
   su.mieDirectionalG.value = 0.8;
   su.sunPosition.value.copy(SUN_DIR);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') { su.turbidity.value = 1.6; su.rayleigh.value = 3.2; su.mieCoefficient.value = 0.0012; su.cloudCoverage.value = 0.1; su.cloudDensity.value = 0.3; }
+  if (OPEN) { su.turbidity.value = 1.6; su.rayleigh.value = 3.2; su.mieCoefficient.value = 0.0012; su.cloudCoverage.value = 0.1; su.cloudDensity.value = 0.3; }
   su.cloudCoverage.value = 0.35;
   su.cloudDensity.value = 0.45;
   scene.add(sky);
@@ -119,11 +123,11 @@ async function init() {
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.035);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog = new THREE.FogExp2(0xc6d8ec, 0.0034); // 草原：遠くの丘だけ空気で淡く霞む
+  if (OPEN) scene.fog = new THREE.FogExp2(0xc6d8ec, 0.0034); // 草原：遠くの丘だけ空気で淡く霞む
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
-  const SH = new URLSearchParams(location.search).get('map') === 'meadow' ? 15 : 8;
+  const SH = OPEN ? 15 : 8;
   sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 160 });
   sun.shadow.bias = -0.0002;
@@ -138,7 +142,6 @@ async function init() {
   const bark = makeBark();
   const waterNormals = makeWaterNormals();
 
-  const MAP = new URLSearchParams(location.search).get('map') === 'meadow' ? 'meadow' : 'pond';
   setActiveMap(MAP);
   // 草原は開けていて日差しが強いので、光を少し落とす（池の設定はそのまま）
   // 池：森の奥の洞窟のような暗い池。空からの光を落とし、切れ間から差す日差しを主役に
@@ -151,8 +154,11 @@ async function init() {
     sun.color.set(0xffd9a0);
     renderer.toneMappingExposure = 0.6;
   }
-  if (MAP === 'meadow') { sun.intensity = 5.0; sun.color.set(0xfff6e6); scene.environmentIntensity = 0.3; hemi.intensity = 0.12; renderer.toneMappingExposure = 0.62; }
-  if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '鉄塔の立つ夏の草原。南の岩の間から池へ帰れる。';
+  if (OPEN) { sun.intensity = 5.0; sun.color.set(0xfff6e6); scene.environmentIntensity = 0.3; hemi.intensity = 0.12; renderer.toneMappingExposure = 0.62; }
+  if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '鉄塔の立つ夏の草原。南の岩の間から池へ、北の踏み分け道からバス停へ。';
+  // バス停：人工物（白い塗装・コンクリート）が空の照り返しで白く飛ぶので、空からの環境光を弱めて半球光で補う
+  if (MAP === 'busstop') { scene.environmentIntensity = 0.1; hemi.intensity = 0.5; hemi.color.set(0xc4d6ee); hemi.groundColor.set(0x5a5a44); }
+  if (MAP === 'busstop') document.querySelector('#start .lead').textContent = 'ひと気のないバス停。ときどき、バスが来る。';
   let chosenMap = MAP;
   document.querySelectorAll('.map-btn').forEach((b) => {
     b.classList.toggle('sel', b.dataset.map === MAP);
@@ -170,6 +176,19 @@ async function init() {
     requestAnimationFrame(() => { d.style.opacity = '1'; });
     try { sessionStorage.setItem('frog.caught', String(frog.caught)); } catch { /* 保存できない環境 */ }
     setTimeout(() => location.assign(url), 550);
+  };
+  // バスに乗って行ってしまった：しばらく揺られてから暗転し、「つづく」
+  const rideAway = () => {
+    narration.say(['バスは、海のほうへ走りだした。'], { interrupt: true });
+    try { sessionStorage.setItem('frog.caught', String(frog.caught)); } catch { /* 保存できない環境 */ }
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.id = 'to-be-continued';
+      d.innerHTML = '<div class="start-card"><div class="title">つづく</div><p class="lead">次の場所は、まだ準備中です。</p><div class="cta">バス停にもどる</div></div>';
+      document.body.appendChild(d);
+      requestAnimationFrame(() => d.classList.add('show'));
+      d.querySelector('.cta').addEventListener('click', () => location.assign('?map=busstop'));
+    }, 3500);
   };
 
   // 池のマップは実物を撮影した素材を使う
@@ -190,6 +209,7 @@ async function init() {
   let startLeaf = null;
   let gimLayout = null, gimRock = null, slide = null, tunnel = null, scannedRocks = null;
   let pondCenter = null;
+  let busStop = null, bus = null;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
@@ -232,10 +252,14 @@ async function init() {
     pondCenter = lotus.center;
     plants = { drips: lotus.drips };
     minimap = createMinimap(document.getElementById('minimap'), { range: 5, trees: treeTrunks, rocks, pads: lotus.pads, shore: 0.04, deep: 0.45 });
-  } else {
+  } else if (MAP === 'meadow') {
     await progress(0.5, '草原をひろげています…');
     const meadow = createMeadow(scene, colliders, { low: LOW });
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, trees: meadow.trees, rocks: meadow.rocks });
+  } else {
+    await progress(0.5, 'バス停をつくっています…');
+    busStop = createBusStop(scene, colliders);
+    minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, rocks: busStop.rocks, road: CURB_Z });
   }
   const fx = new WaterFx(scene);
   if (MAP === 'pond') {
@@ -243,28 +267,33 @@ async function init() {
     slide = createSlide(scene, colliders, gimLayout, fx, { scanned: scannedRocks, bark: photos.bark });
     tunnel = createTunnel(scene, colliders, gimLayout, photos.rock, { low: LOW, scanned: scannedRocks });
   }
-  const pollen = MAP === 'meadow' ? createPollen(LOW ? 400 : 1200) : createPollen(LOW ? 250 : 600, 7);
-  if (MAP !== 'meadow') scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
+  const pollen = OPEN ? createPollen(LOW ? 400 : 1200) : createPollen(LOW ? 250 : 600, 7);
+  if (!OPEN) scene.add(pollen.object); // 草原は晴天：浮遊粒子を出さない
 
   await progress(0.74, '草を生やしています…');
   const grass = createGrass(buildGrassTexture(), MAP === 'meadow'
     ? { count: LOW ? 80000 : 200000, patch: 11, tall: true }
+    : MAP === 'busstop' ? { count: LOW ? 60000 : 150000, patch: 9, tall: true } // 歩道のうしろの夏草
     : { count: LOW ? 70000 : 240000 });
   scene.add(grass.mesh);
 
   await progress(0.82, '当たり判定を計算しています…');
-  const collider = new Collider(colliders);
+  // 動かない世界と、動く物（バス）をまとめた当たり判定
+  const collider = new WorldCollider(new Collider(colliders));
 
   await progress(0.94, 'カエルを起こしています…');
   const input = new Input(renderer.domElement);
   const frogGltf = await new GLTFLoader().loadAsync('./models/frog.glb');
   // 幼なじみ（NPC）は主人公のモデルを複製して使うので、主人公より先に作る
-  const npc = MAP === 'pond' && pondCenter ? new Npc(scene, frogGltf, { ...pondCenter, sfx: null }) : null;
+  const npc = MAP === 'pond' && pondCenter ? new Npc(scene, frogGltf, { ...pondCenter, sfx: null })
+    // バス停：自動販売機のお釣りレバーの上のアマガエル。ふだんはバスの来る東を眺めている
+    : busStop ? new Npc(scene, frogGltf, { ...busStop.vm.leverTop, sfx: null, looks: VM_LOOKS, yaw: Math.PI, gazeYaw: Math.PI / 2, tint: 0xe4ffcc, pitch: 1.4 })
+    : null;
   const frogModel = new FrogModel(frogGltf);
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
-  const flies = new Flies(scene, MAP === 'meadow' ? { count: LOW ? 14 : 20, hoppers: 10 } : { count: LOW ? 28 : 44 });
+  const flies = new Flies(scene, MAP === 'meadow' ? { count: LOW ? 14 : 20, hoppers: 10 } : MAP === 'busstop' ? { count: LOW ? 16 : 24 } : { count: LOW ? 28 : 44 });
   frog.flies = flies;
   if (slide) frog.slides.push(slide);
   // 草原：バッタが逃げると草がかさっと鳴る。最初の一度だけ、ナレーションで気づかせる
@@ -283,6 +312,7 @@ async function init() {
   }
   const sfx = new Sfx();
   if (npc) npc.sfx = sfx;
+  if (busStop) bus = busStop.makeBus(collider, sfx);
   const narration = new Narration();
   const bubble = new Bubble(camera);
   const story = { metNpc: false, leaving1: !!params.get('from'), leaving2: false }; // 帰ってきたときは見送りの声はもうない
@@ -301,19 +331,23 @@ async function init() {
     }
   };
   if (MAP === 'pond') frog.respawn(startLeaf.x, startLeaf.z, new THREE.Vector3(0, 0, -1), startLeaf.y + 0.03);
-  else frog.respawn(0, 2.0, new THREE.Vector3(0, 0, -1));
+  else if (MAP === 'meadow') frog.respawn(0, 2.0, new THREE.Vector3(0, 0, -1));
+  else frog.respawn(0.15, 0.1, new THREE.Vector3(0, 0, -1), SIDEWALK_Y + 0.016); // 歩道の上、車道を向いて
   // 別のマップから歩いてきたときは、その入口に立っている（R で戻るのは本来のスタート地点のまま）
   const ARRIVED = params.get('from');
   if (ARRIVED) {
     const home = { spawn: frog.spawn.clone(), y: frog.spawnY };
     if (MAP === 'pond') { const z = -14.6; frog.respawn(Math.sin(z * 0.35) * 0.35, z, new THREE.Vector3(0, 0, 1)); }
+    else if (MAP === 'busstop') frog.respawn(4.2, BUS_PATH_Z, new THREE.Vector3(-1, 0, 0)); // 東の踏み分け道から
+    else if (ARRIVED === 'busstop') frog.respawn(0, -2.9, new THREE.Vector3(0, 0, 1)); // 草原の北から
     else frog.respawn(0, 2.9, new THREE.Vector3(0, 0, -1));
     frog.spawn.copy(home.spawn); frog.spawnY = home.y;
     try { frog.caught = +sessionStorage.getItem('frog.caught') || 0; } catch { /* 保存できない環境 */ }
   }
   const rig = new CameraRig(camera, collider);
   if (MAP === 'meadow') { rig.dist = 0.48; rig.pitch = 0.3; } // 草の上から見る
-  if (ARRIVED && MAP === 'pond') rig.yaw = Math.PI; // 池へ下りてきた：南（池）を向いた背中から
+  if (ARRIVED && (MAP === 'pond' || ARRIVED === 'busstop')) rig.yaw = Math.PI;
+  if (ARRIVED && MAP === 'busstop') rig.yaw = Math.PI / 2; // 西（バス停）を向いた背中から // 池へ下りてきた：南（池）を向いた背中から
   rig.snap(frog.pos);
 
   // 接地影（小さなカエルを地面になじませる）
@@ -330,10 +364,10 @@ async function init() {
   composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   const godRays = new GodRaysPass(camera, SUN_DIR, { scale: 0.5, samples: LOW ? 28 : 40 });
-  godRays.intensity = MAP === 'meadow' ? 0 : 2.2;
+  godRays.intensity = OPEN ? 0 : 2.2;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   // 草原：太陽と白い雲がにじむ、眩しい晴天のグレア
-  if (MAP === 'meadow') composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), LOW ? 0.28 : 0.35, 0.6, 1.4));
+  if (OPEN) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), LOW ? 0.28 : 0.35, 0.6, 1.4));
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
   const gradePass = new ShaderPass({
@@ -369,7 +403,7 @@ async function init() {
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }`,
   });
-  composer.addPass(MAP === 'meadow' ? brightPass : gradePass);
+  composer.addPass(OPEN ? brightPass : gradePass);
   // 軽量設定はMSAAなし（samples: 0）なので、最後にFXAAで輪郭のジャギを抑える
   let fxaa = null;
   if (LOW) {
@@ -411,13 +445,15 @@ async function init() {
     $('start-keys').remove();
     $('start-cta').textContent = IS_TOUCH ? 'タップして続ける' : 'クリックして続ける';
     $('start').classList.add('arrive');
-    document.querySelector('#start .lead').textContent = MAP === 'pond' ? '小道を下って、池のほとりへ戻ってきた。' : '小道を抜けると、草原がひらけていた。';
+    document.querySelector('#start .lead').textContent = MAP === 'pond' ? '小道を下って、池のほとりへ戻ってきた。'
+      : MAP === 'busstop' ? '草のあいだを抜けると、アスファルトの道に出た。'
+      : ARRIVED === 'busstop' ? '踏み分け道をもどって、草原へ帰ってきた。' : '小道を抜けると、草原がひらけていた。';
     chosenMap = MAP;
   }
   $('start').classList.remove('hidden');
   let started = false;
   $('start').addEventListener('click', () => {
-    if (chosenMap !== MAP) { location.assign(chosenMap === 'meadow' ? '?map=meadow' : './'); return; }
+    if (chosenMap !== MAP) { location.assign(chosenMap === 'pond' ? './' : `?map=${chosenMap}`); return; }
     started = true;
     sfx.init();
     if (!ARRIVED) intro = { t: 0 };
@@ -441,7 +477,7 @@ async function init() {
   document.body.appendChild(talkHint);
   let talkTap = false;
   talkHint.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); talkTap = true; });
-  window.__game = { flies, slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
+  window.__game = { bus, collider, flies, slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
   // スタート演出：カエルの目の前から上空へ引いて全景を見せ、後ろへ回り込んでいつもの視点へ
@@ -449,7 +485,7 @@ async function init() {
   const INTRO = 5.5;
   const home = { yaw: rig.yaw, pitch: rig.pitch, dist: rig.dist };
   const near = { yaw: Math.PI - 0.5, pitch: 0.12, dist: 0.09 };
-  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : 1.0 };
+  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : MAP === 'busstop' ? 1.6 : 1.0 };
   // 演出中だけ、カエルの足もとに淡く光る輪を出して居場所を示す
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
     color: 0xfff0c0, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
@@ -502,6 +538,7 @@ async function init() {
     if (started) {
       if (intro) updateIntro(dt);
       else rig.input(input.mouseDX, input.mouseDY, input.wheel);
+      if (bus) bus.update(dt); // バスを先に動かし、貼りついたカエルを運ぶ
       frog.update(dt);
       if (input.pressed('KeyH')) helpEl.classList.toggle('hidden');
       if (input.pressed('KeyM')) sfx.toggleMute();
@@ -533,6 +570,10 @@ async function init() {
     if (!leaving) {
       if (MAP === 'pond' && frog.pos.z < -15.5 && pathFactor(frog.pos.x, frog.pos.z) > 0.3) { leaving = true; goMap('?map=meadow&from=pond'); }
       else if (MAP === 'meadow' && frog.pos.z > 3.25 && Math.abs(frog.pos.x) < 0.7) { leaving = true; goMap('./?from=meadow'); }
+      else if (MAP === 'meadow' && frog.pos.z < -3.25 && Math.abs(frog.pos.x) < 0.7) { leaving = true; goMap('?map=busstop&from=meadow'); }
+      else if (MAP === 'busstop' && frog.pos.x > 4.45) { leaving = true; goMap('?map=meadow&from=busstop'); }
+      // バスに貼りついたまま発車した：次のマップへ
+      else if (bus && bus.phase === 'depart' && frog.platform === bus.part && bus.x < STOP_X - 7) { leaving = true; rideAway(); }
     }
     rig.update(dt, frog.pos, frog.up);
 
@@ -547,7 +588,7 @@ async function init() {
     // 草の中心はカメラの少し前
     camera.getWorldDirection(grassCenter);
     grassCenter.y = 0;
-    grassCenter.normalize().multiplyScalar(MAP === 'meadow' ? 2.2 : 6).add(camera.position);
+    grassCenter.normalize().multiplyScalar(OPEN ? 2.2 : 6).add(camera.position);
     grass.update(grassCenter, frog.pos);
     pollen.update(camera.position, renderer.getPixelRatio() * innerHeight / 900 * 2.5);
     su.time.value += dt;

@@ -54,3 +54,75 @@ export class Collider {
     return out.subVectors(c, b).cross(a.sub(b)).normalize();
   }
 }
+
+// 動く物（バスなど）の当たり判定：自分の座標系で作った BVH を、毎フレームの姿勢で使う
+export class MovingPart {
+  constructor(meshes) {
+    this.col = new Collider(meshes);
+    this.matrix = new THREE.Matrix4();
+    this.inv = new THREE.Matrix4();
+    this.prev = new THREE.Matrix4();
+    this.delta = new THREE.Matrix4(); // 前のフレームからの動き
+    this.deltaQ = new THREE.Quaternion();
+  }
+
+  setMatrix(m) {
+    this.prev.copy(this.matrix);
+    this.matrix.copy(m);
+    this.inv.copy(m).invert();
+    this.delta.copy(this.prev).invert().premultiply(this.matrix);
+    this.deltaQ.setFromRotationMatrix(this.delta);
+  }
+}
+
+const _lp = new THREE.Vector3(), _lo = new THREE.Vector3(), _ld = new THREE.Vector3();
+const _nm = new THREE.Matrix3();
+
+// 動かない世界と、動く物をまとめて引く。最後に当たった相手を lastPart に覚える（null = 動かない世界）
+export class WorldCollider {
+  constructor(stat) {
+    this.stat = stat;
+    this.parts = [];
+    this.lastPart = null;
+  }
+
+  add(part) { this.parts.push(part); return part; }
+
+  closest(p, maxDist) {
+    let best = this.stat.closest(p, maxDist), bestPart = null;
+    for (const part of this.parts) {
+      _lp.copy(p).applyMatrix4(part.inv);
+      const r = part.col.closest(_lp, best ? best.distance : maxDist);
+      if (r && (!best || r.distance < best.distance)) {
+        r.point.applyMatrix4(part.matrix);
+        best = r; bestPart = part;
+      }
+    }
+    if (best) this.lastPart = bestPart;
+    return best;
+  }
+
+  raycast(origin, dir, far) {
+    let best = this.stat.raycast(origin, dir, far), bestPart = null;
+    for (const part of this.parts) {
+      _lo.copy(origin).applyMatrix4(part.inv);
+      _ld.copy(dir).transformDirection(part.inv);
+      _ray.origin.copy(_lo);
+      _ray.direction.copy(_ld);
+      const h = part.col.bvh.raycastFirst(_ray, THREE.DoubleSide, 0, far);
+      if (h && (!best || h.distance < best.distance)) {
+        h.point.applyMatrix4(part.matrix);
+        if (h.normal) h.normal.applyMatrix3(_nm.getNormalMatrix(part.matrix)).normalize();
+        best = h; bestPart = part;
+      }
+    }
+    if (best) this.lastPart = bestPart;
+    return best;
+  }
+
+  faceNormal(faceIndex, out) {
+    const part = this.lastPart;
+    if (!part) return this.stat.faceNormal(faceIndex, out);
+    return part.col.faceNormal(faceIndex, out).transformDirection(part.matrix);
+  }
+}

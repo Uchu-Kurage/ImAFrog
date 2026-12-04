@@ -12,15 +12,27 @@ const LOOKS = [
   ['いつもと同じ葉の上で、いつもと同じように座っている。'],
 ];
 
+// 自動販売機のお釣りレバーの上のアマガエル
+export const VM_LOOKS = [
+  ['お釣りのレバーの上で、じっと動かない。機械の灯りに、小さな虫が寄ってくる。'],
+  ['道のむこうで音がするたび、少しだけそちらへ顔を向ける。'],
+  ['バスが停まると、いつもドアのあたりを見ている。'],
+  ['ケロ、とひとつ鳴いた。返事なのかどうかは、わからない。'],
+  ['レバーの上で、また目を細めた。'],
+];
+
 export class Npc {
-  constructor(scene, gltf, { x, z, y, sfx }) {
+  constructor(scene, gltf, { x, z, y, sfx, looks = LOOKS, yaw = Math.PI * 0.15, gazeYaw = Math.PI, tint = 0xfff0c0, pitch = 1.25 }) {
+    this.looks = looks;
+    this.gazeYaw = gazeYaw;
+    this.pitch = pitch;
     this.model = new FrogModel({ scene: cloneSkinned(gltf.scene) });
     this.model.root.scale.setScalar(1 / 6);
     // 主人公と見分けやすいよう、少し黄みがかった体色に
-    this.model.skinned.material.color.set(0xfff0c0);
+    this.model.skinned.material.color.set(tint);
     this.pos = new THREE.Vector3(x, y + 0.015, z);
     this.model.root.position.copy(this.pos);
-    this.yaw = Math.PI * 0.15;
+    this.yaw = yaw;
     this.homeYaw = this.yaw;
     scene.add(this.model.root);
     this.sfx = sfx;
@@ -33,17 +45,17 @@ export class Npc {
     this.head = new THREE.Vector3();
   }
 
-  distanceTo(p) { return Math.hypot(p.x - this.pos.x, p.z - this.pos.z); }
+  distanceTo(p) { return Math.hypot(p.x - this.pos.x, (p.y - this.pos.y) * 1.5, p.z - this.pos.z); }
 
   croak() {
     this.croakT = 0;
-    this.sfx?.croak(1.25);
+    this.sfx?.croak(this.pitch);
   }
 
   // 調べられた：こちらを向いて鳴き、様子の描写を返す（最後の一文はくり返し）
   talk() {
     this.croak();
-    const lines = LOOKS[Math.min(this.talkIndex, LOOKS.length - 1)];
+    const lines = this.looks[Math.min(this.talkIndex, this.looks.length - 1)];
     this.talkIndex++;
     return lines;
   }
@@ -60,7 +72,7 @@ export class Npc {
       // ひとりのときは、ときどき北の光のほうを眺める
       this.gazeT = (this.gazeT ?? 4) - dt;
       if (this.gazeT <= 0) { this.gazing = !this.gazing; this.gazeT = this.gazing ? 4 + Math.random() * 4 : 6 + Math.random() * 8; }
-      const want = this.gazing ? Math.PI : this.homeYaw;
+      const want = this.gazing ? this.gazeYaw : this.homeYaw;
       let diff = ((want - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
       this.yaw += diff * (1 - Math.exp(-dt * 0.6));
       this.anim.look = null;
