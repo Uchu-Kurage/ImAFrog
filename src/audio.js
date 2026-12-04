@@ -73,6 +73,18 @@ export class Sfx {
     src.start(t); src.stop(t + 0.5);
   }
 
+  // 草の葉をはじく、かさっという音（バッタが跳ぶ）
+  rustle() {
+    if (!this.ok) return;
+    const c = this.ctx, t = c.currentTime;
+    const src = c.createBufferSource(); src.buffer = this.noise;
+    const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3800; hp.Q.value = 0.8;
+    const env = c.createGain();
+    this.env(env, t, 0.004, 0.12, 0.09);
+    src.connect(hp).connect(env).connect(this.master);
+    src.start(t, Math.random() * 0.5); src.stop(t + 0.14);
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

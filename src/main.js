@@ -119,7 +119,7 @@ async function init() {
   scene.environment = pmrem.fromScene(envScene).texture;
   scene.environmentIntensity = 0.7;
   scene.fog = new THREE.FogExp2(0xd9e7c6, 0.035);
-  if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog = null; // 草原に霧は不要
+  if (new URLSearchParams(location.search).get('map') === 'meadow') scene.fog = new THREE.FogExp2(0xc6d8ec, 0.0034); // 草原：遠くの丘だけ空気で淡く霞む
 
   const sun = new THREE.DirectionalLight(0xffcf94, 3.7);
   sun.castShadow = true;
@@ -168,6 +168,7 @@ async function init() {
     d.style.cssText = 'position:fixed;inset:0;background:#0c1408;opacity:0;transition:opacity .5s;z-index:99;pointer-events:none';
     document.body.appendChild(d);
     requestAnimationFrame(() => { d.style.opacity = '1'; });
+    try { sessionStorage.setItem('frog.caught', String(frog.caught)); } catch { /* 保存できない環境 */ }
     setTimeout(() => location.assign(url), 550);
   };
 
@@ -263,9 +264,15 @@ async function init() {
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
-  const flies = new Flies(scene, { count: LOW ? 28 : 44 });
+  const flies = new Flies(scene, MAP === 'meadow' ? { count: LOW ? 14 : 20, hoppers: 10 } : { count: LOW ? 28 : 44 });
   frog.flies = flies;
   if (slide) frog.slides.push(slide);
+  // 草原：バッタが逃げると草がかさっと鳴る。最初の一度だけ、ナレーションで気づかせる
+  let firstFlee = true;
+  flies.onFlee = (f) => {
+    if (f.pos.distanceTo(frog.pos) < 1.2) sfx.rustle();
+    if (firstFlee) { firstFlee = false; narration.say(['草のあいだから、何かが跳ねた。']); }
+  };
   if (tunnel) {
     // 隠し部屋には虫が集まっている
     flies.flies.slice(0, 6).forEach((f, i) => {
@@ -278,7 +285,7 @@ async function init() {
   if (npc) npc.sfx = sfx;
   const narration = new Narration();
   const bubble = new Bubble(camera);
-  const story = { metNpc: false, leaving1: false, leaving2: false };
+  const story = { metNpc: false, leaving1: !!params.get('from'), leaving2: false }; // 帰ってきたときは見送りの声はもうない
   frog.onEvent = (type, v) => {
     if (type === 'croak') sfx.croak();
     else if (type === 'tongue') sfx.tongue();
@@ -295,8 +302,18 @@ async function init() {
   };
   if (MAP === 'pond') frog.respawn(startLeaf.x, startLeaf.z, new THREE.Vector3(0, 0, -1), startLeaf.y + 0.03);
   else frog.respawn(0, 2.0, new THREE.Vector3(0, 0, -1));
+  // 別のマップから歩いてきたときは、その入口に立っている（R で戻るのは本来のスタート地点のまま）
+  const ARRIVED = params.get('from');
+  if (ARRIVED) {
+    const home = { spawn: frog.spawn.clone(), y: frog.spawnY };
+    if (MAP === 'pond') { const z = -14.6; frog.respawn(Math.sin(z * 0.35) * 0.35, z, new THREE.Vector3(0, 0, 1)); }
+    else frog.respawn(0, 2.9, new THREE.Vector3(0, 0, -1));
+    frog.spawn.copy(home.spawn); frog.spawnY = home.y;
+    try { frog.caught = +sessionStorage.getItem('frog.caught') || 0; } catch { /* 保存できない環境 */ }
+  }
   const rig = new CameraRig(camera, collider);
   if (MAP === 'meadow') { rig.dist = 0.48; rig.pitch = 0.3; } // 草の上から見る
+  if (ARRIVED && MAP === 'pond') rig.yaw = Math.PI; // 池へ下りてきた：南（池）を向いた背中から
   rig.snap(frog.pos);
 
   // 接地影（小さなカエルを地面になじませる）
@@ -378,15 +395,24 @@ async function init() {
   if (IS_TOUCH) {
     document.body.classList.add('is-touch');
     $('start-keys').innerHTML = `
-      <li><kbd>左側をドラッグ</kbd><span>移動（壁や木にもそのまま登れる）</span></li>
+      <li><kbd>左側をドラッグ</kbd><span>移動（奥まで倒すとぴょんぴょん跳ねる）</span></li>
       <li><kbd>右側をドラッグ</kbd><span>視点 ／ 2本指ピンチで距離</span></li>
       <li><kbd>ジャンプ</kbd><span>長押しで溜めジャンプ</span></li>
-      <li><kbd>ぴょん</kbd><span>オンでぴょんぴょん跳ねて移動</span></li>
+      <li><kbd>ぴょん</kbd><span>オンのあいだは倒し加減に関係なく跳ねる</span></li>
       <li><kbd>離す</kbd><span>壁から手を離す</span></li>
       <li><kbd>舌</kbd><span>舌をのばして虫を捕まえる</span></li>
       <li><kbd>鳴く</kbd><span>ケロケロ鳴く</span></li>
       <li><kbd>調べる</kbd><span>幼なじみを調べる（近くで表示）</span></li>`;
     $('start-cta').textContent = 'タップしてスタート';
+  }
+  if (ARRIVED) {
+    // 歩いて移ってきた：説明は省いて、ひと押しで続きから（音とフルスクリーンにはタップが要る）
+    document.querySelector('#start .map-pick')?.remove();
+    $('start-keys').remove();
+    $('start-cta').textContent = IS_TOUCH ? 'タップして続ける' : 'クリックして続ける';
+    $('start').classList.add('arrive');
+    document.querySelector('#start .lead').textContent = MAP === 'pond' ? '小道を下って、池のほとりへ戻ってきた。' : '小道を抜けると、草原がひらけていた。';
+    chosenMap = MAP;
   }
   $('start').classList.remove('hidden');
   let started = false;
@@ -394,7 +420,8 @@ async function init() {
     if (chosenMap !== MAP) { location.assign(chosenMap === 'meadow' ? '?map=meadow' : './'); return; }
     started = true;
     sfx.init();
-    intro = { t: 0 };
+    if (!ARRIVED) intro = { t: 0 };
+    if (frog.caught) { $('bugs').textContent = `虫 ${frog.caught} 匹`; $('bugs').classList.add('show'); }
 
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -414,7 +441,7 @@ async function init() {
   document.body.appendChild(talkHint);
   let talkTap = false;
   talkHint.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); talkTap = true; });
-  window.__game = { slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
+  window.__game = { flies, slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
   // スタート演出：カエルの目の前から上空へ引いて全景を見せ、後ろへ回り込んでいつもの視点へ
@@ -504,8 +531,8 @@ async function init() {
       }
     }
     if (!leaving) {
-      if (MAP === 'pond' && frog.pos.z < -15.5 && pathFactor(frog.pos.x, frog.pos.z) > 0.3) { leaving = true; goMap('?map=meadow'); }
-      else if (MAP === 'meadow' && frog.pos.z > 3.25 && Math.abs(frog.pos.x) < 0.7) { leaving = true; goMap('./'); }
+      if (MAP === 'pond' && frog.pos.z < -15.5 && pathFactor(frog.pos.x, frog.pos.z) > 0.3) { leaving = true; goMap('?map=meadow&from=pond'); }
+      else if (MAP === 'meadow' && frog.pos.z > 3.25 && Math.abs(frog.pos.x) < 0.7) { leaving = true; goMap('./?from=meadow'); }
     }
     rig.update(dt, frog.pos, frog.up);
 

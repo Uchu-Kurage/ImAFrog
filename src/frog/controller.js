@@ -215,7 +215,7 @@ export class FrogController {
   }
 
   kickPeriod() {
-    return this.input.down('ShiftLeft') || this.input.down('ShiftRight') ? 0.45 : 0.7;
+    return this.input.hopHeld() ? 0.45 : 0.7;
   }
 
   updateStick(dt) {
@@ -225,7 +225,7 @@ export class FrogController {
     const onGround = this.normal.y >= GROUND_NY;
 
     // Shift：地面ではぴょんぴょん跳ねる（一瞬しゃがんでから、ゆったりした弧で跳ぶ）
-    const hopKey = inp.down('ShiftLeft') || inp.down('ShiftRight');
+    const hopKey = inp.hopHeld();
     if (this.hopPrep >= 0) {
       this.hopPrep -= dt;
       if (this.hopPrep < 0) {
@@ -357,7 +357,7 @@ export class FrogController {
     const inp = this.input;
     const wish = this.computeWish(WORLD_UP, this.wish);
     const moving = wish.lengthSq() > 0.01;
-    const sprint = inp.down('ShiftLeft') || inp.down('ShiftRight');
+    const sprint = inp.hopHeld();
     this.vel.y += ((SWIM_Y - this.pos.y) * 60 - this.vel.y * 9) * dt;
     // 浮いているだけでも、体のまわりに小さな波紋がときどき広がる
     this.rippleTimer -= dt;

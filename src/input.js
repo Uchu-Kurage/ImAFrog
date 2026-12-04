@@ -1,3 +1,4 @@
+export const HOP_TILT = 0.85;
 export const IS_TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches;
 
 export class Input {
@@ -41,6 +42,12 @@ export class Input {
 
   press(code) { this.justPressed.add(code); this.virtual.add(code); }
   release(code) { this.virtual.delete(code); }
+
+  // ぴょんぴょん：Shift か、スティックを奥まで倒しているとき（スマホは倒し加減で歩きと跳ねを切り替え）
+  hopHeld() {
+    if (this.down('ShiftLeft') || this.down('ShiftRight')) return true;
+    return this.stick.active && Math.hypot(this.stick.x, this.stick.y) > HOP_TILT;
+  }
 
   axis() {
     if (this.stick.active) return { x: this.stick.x, y: this.stick.y };

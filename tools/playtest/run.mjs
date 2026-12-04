@@ -161,6 +161,32 @@ const scenarios = {
   async meadow(page) {
     await vista(page, 'v-meadow-up', [0.3, 0.12, 1.2], [3, 4, -8], true);
     await vista(page, 'v-meadow-grass', [0, 0.45, 2.2], [0, 0.1, -1], true);
+    // バッタ：跳ねて近づくと逃げる。そっと歩いて近づけば舌で捕まえられる
+    const bugs = await page.evaluate(async () => {
+      const g = window.__game, F = g.frog, fl = g.flies;
+      const hop = () => fl.flies.filter((f) => f.kind === 'hopper' && f.alive && !f.air);
+      const near = () => hop().sort((a, b) => a.pos.distanceTo(F.pos) - b.pos.distanceTo(F.pos))[0];
+      const out = { hoppers: hop().length };
+      // 跳ねて突進
+      let h = near(); const p0 = h.pos.clone();
+      await window.__goto(h.pos.x, h.pos.z, { timeout: 8, near: 0.12, hop: true, label: 'rush' });
+      out.rushFled = h.pos.distanceTo(p0) > 0.15;
+      // そっと歩いて近づき、正面に来たら舌
+      const caught0 = F.caught;
+      for (let k = 0; k < 4 && F.caught === caught0; k++) {
+        await new Promise((r) => setTimeout(r, 2500));
+        h = near();
+        const t = h.pos.clone();
+        const dx = t.x - F.pos.x, dz = t.z - F.pos.z, d = Math.hypot(dx, dz);
+        if (d > 0.13) await window.__goto(t.x - dx / d * 0.09, t.z - dz / d * 0.09, { timeout: 25, near: 0.03, label: 'stalk' });
+        g.rig.yaw = Math.atan2(-(h.pos.x - F.pos.x), -(h.pos.z - F.pos.z));
+        F.input.keys.add('KeyW'); await new Promise((r) => setTimeout(r, 120)); F.input.keys.delete('KeyW');
+        F.input.justPressed.add('KeyE');
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      out.stalkCaught = F.caught > caught0;
+      return out;
+    });
     const legs = [];
     for (const [x, z] of [[0, 0], [2.2, -1], [0, -2.5], [-2.2, -1], [-1.5, 1.8], [0, 2.4]]) {
       legs.push(await page.evaluate(([x, z]) => window.__goto(x, z, { timeout: 30, near: 0.2, hop: true, label: `meadow ${x},${z}` }), [x, z]));
@@ -168,7 +194,7 @@ const scenarios = {
     await shot(page, 'meadow');
     await page.evaluate(() => window.__goto(0, 3.4, { timeout: 20, near: 0.1, label: 'meadow-exit' }));
     await page.waitForTimeout(3000);
-    return { legs: legs.filter((l) => l.ok).length + '/' + legs.length, backToPond: !page.url().includes('map=meadow') };
+    return { bugs, legs: legs.filter((l) => l.ok).length + '/' + legs.length, backToPond: !page.url().includes('map=meadow') };
   },
   // 決まった構図（自然らしさの確認用）
   async vistas(page) {
@@ -210,6 +236,8 @@ async function touchControls(page, shotName = 'mobile-touch') {
   const st = () => page.evaluate(() => { const F = window.__game.frog; return { x: F.pos.x, y: F.pos.y, z: F.pos.z, state: F.state }; });
   const center = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel);
   const vw = page.viewportSize();
+  // 各テストはスタート地点から（前のテストで岩壁に寄っていても影響しないように）
+  const reset = async () => { await page.evaluate(() => { const g = window.__game, F = g.frog; F.respawn(F.spawn.x, F.spawn.z, { x: 0, y: 0, z: -1 }, F.spawnY); F.input.keys.clear(); g.rig.yaw = 0; }); await page.waitForTimeout(600); };
   const out = {};
   // ボタンが画面内に収まり、指で押せる大きさで、互いに重なっていないか
   out.buttons = await page.evaluate(() => {
@@ -229,11 +257,21 @@ async function touchControls(page, shotName = 'mobile-touch') {
   const s0 = await st();
   const sx = vw.width * 0.18, sy = vw.height * 0.7;
   await down(1, sx, sy);
-  for (let i = 1; i <= 5; i++) await move(1, sx, sy - i * 12);
+  for (let i = 1; i <= 5; i++) await move(1, sx, sy - i * 7);
   await page.waitForTimeout(2000);
   await up(1);
   const s1 = await st();
   out.stickWalk = +Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(2);
+  // スティックを奥まで倒すと自動で跳ねる（ぴょんボタンなし）
+  await reset();
+  const f0 = await st();
+  await down(1, sx, sy);
+  for (let i = 1; i <= 6; i++) await move(1, sx, sy - i * 12);
+  let autoAir = false;
+  for (let i = 0; i < 40; i++) { await page.waitForTimeout(50); if ((await st()).state === 'air') autoAir = true; }
+  await up(1);
+  const f1 = await st();
+  out.fullTilt = { air: autoAir, dist: +Math.hypot(f1.x - f0.x, f1.z - f0.z).toFixed(2) };
   // ジャンプボタンを0.5秒押して離す（溜めジャンプ）
   await page.waitForTimeout(400);
   const [jx, jy] = await center('#btn-jump');
@@ -246,6 +284,7 @@ async function touchControls(page, shotName = 'mobile-touch') {
   out.jump = { air, rise: +(peak - y0).toFixed(3) };
   await page.waitForTimeout(1200);
   // ぴょん（切り替え）＋スティックで跳ねて進む。もう一度押して解除（水に落ちていると泳ぐので、歩きより速く進んだかで判定）
+  await reset();
   const [hx, hy] = await center('#btn-hop');
   await down(3, hx, hy); await up(3);
   const h0 = await st();
@@ -265,7 +304,7 @@ async function touchControls(page, shotName = 'mobile-touch') {
   await up(4);
   await page.waitForTimeout(200);
   out.look = +Math.abs((await page.evaluate(() => window.__game.rig.yaw)) - yaw0).toFixed(2);
-  out.ok = out.buttons === 'ok' && out.stickWalk > 0.1 && out.jump.air && out.hop.dist > out.stickWalk * 2.5 && out.hopOff && out.look > 0.05;
+  out.ok = out.buttons === 'ok' && out.stickWalk > 0.1 && out.fullTilt.dist > out.stickWalk * 2.5 && out.jump.air && out.hop.dist > out.stickWalk * 2.5 && out.hopOff && out.look > 0.05;
   await shot(page, shotName);
   return out;
 }

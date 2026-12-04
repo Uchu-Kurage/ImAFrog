@@ -127,7 +127,7 @@ const UV_SCALE = 1 / 2.5; // 地面ディテールの繰り返し（ワールド
 const cLush = new THREE.Color(0x34501f), cGrass = new THREE.Color(0x4c6a28), cDry = new THREE.Color(0x7d7a40);
 const cDirt = new THREE.Color(0x6b5639), cMud = new THREE.Color(0x372f22), cRock = new THREE.Color(0x77746a);
 const cForest = new THREE.Color(0x34442a);
-const cMLush = new THREE.Color(0x3f6a22), cMSun = new THREE.Color(0x7d9a34), cMDeep = new THREE.Color(0x2a4a1c);
+const cMLush = new THREE.Color(0x456624), cMSun = new THREE.Color(0x87963e), cMDeep = new THREE.Color(0x2a4a1c), cMThatch = new THREE.Color(0x3b3d1e);
 const cGravel = new THREE.Color(0x9a9282), cGravelD = new THREE.Color(0x5a5348), cGravelW = new THREE.Color(0x7a6a52);
 const cPath = new THREE.Color(0x6a5a42);
 const _g = new THREE.Color();
@@ -139,6 +139,8 @@ function groundColor(x, z, h, ny, c) {
     c.copy(cMLush).lerp(cMSun, smoothstep(-0.3, 0.5, nCol(x * 0.03, z * 0.03)));
     c.lerp(cMDeep, smoothstep(0.1, 0.6, nCol(x * 0.008 + 7, z * 0.008)) * 0.6);
     c.lerp(cDry, smoothstep(-0.2, 0.6, nCol2(x * 0.012, z * 0.012)) * 0.45);
+    // 足もと（背の高い草の根元）は日が届きにくく、枯れ草まじりの暗い土色
+    c.lerp(cMThatch, (1 - smoothstep(4, 9, r)) * (0.6 + 0.25 * nFine(x * 3, z * 3)));
     c.lerp(cDirt, smoothstep(0.35, 0.1, h));
     c.lerp(cRock, smoothstep(0.82, 0.62, ny));
     return c;
@@ -246,17 +248,26 @@ function photoGroundMaterial(ph) {
       }
       const mat2 ROT = mat2(0.8, -0.6, 0.6, 0.8);
       float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+      // 急な土手では上から貼った模様が縦に伸びるので、横からも貼って向きで混ぜる（三方向投影）
+      vec3 triW;
+      vec4 tri(sampler2D t, vec2 top, float s) {
+        vec4 a = texture2D(t, top);
+        if (triW.y > 0.97) return a;
+        return a * triW.y + texture2D(t, vPW.zy * s) * triW.x + texture2D(t, vPW.xy * s) * triW.z;
+      }
     ` + shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 wp = vec2(vPW.x, -vPW.z);
+        vec3 gn = normalize(cross(dFdx(vPW), dFdy(vPW)));
+        triW = pow(abs(gn), vec3(4.0)); triW /= triW.x + triW.y + triW.z;
         // 林床は向きと大きさを変えた2枚目を混ぜて、くり返し模様を目立たなくする
         float nmix = smoothstep(0.3, 0.7, vnoise(wp * 0.5));
         vec2 uvA = wp * uTile.x, uvB = ROT * (wp * uTile.x * 0.71) + 0.37;
-        vec4 c0 = mix(texture2D(tC0, uvA), texture2D(tC0, uvB), nmix);
+        vec4 c0 = mix(tri(tC0, uvA, uTile.x), texture2D(tC0, uvB), nmix * triW.y);
         vec4 c1 = texture2D(tC1, wp * uTile.y);
         c1.rgb *= 0.72;
         vec4 c2 = texture2D(tC2, wp * uTile.z);
-        vec4 c3 = texture2D(tC3, wp * uTile.w);
+        vec4 c3 = tri(tC3, wp * uTile.w, uTile.w);
         vec4 sw = vec4(max(0.0, 1.0 - vSplat.x - vSplat.y - vSplat.z), vSplat);
         vec4 hh = vec4(lum(c0.rgb), lum(c1.rgb) * 1.3, lum(c2.rgb), lum(c3.rgb));
         sw = sw * (0.25 + hh);
@@ -277,7 +288,7 @@ function photoGroundMaterial(ph) {
             + (texture2D(tN1, wp * uTile.y).xyz * 2.0 - 1.0) * sw.y
             + (texture2D(tN2, wp * uTile.z).xyz * 2.0 - 1.0) * sw.z
             + (texture2D(tN3, wp * uTile.w).xyz * 2.0 - 1.0) * sw.w;
-          tn.xy *= 1.2;
+          tn.xy *= 1.2 * smoothstep(0.15, 0.6, triW.y); // 急な土手では上からの凹凸が縦筋になるので消す
           tn = normalize(tn);
           vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
           vec3 T = normalize(vec3(1.0, 0.0, 0.0) - wn * wn.x);
@@ -337,6 +348,14 @@ export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
     normalScale: new THREE.Vector2(0.3, 0.3),
     roughness: 0.95,
   });
+  if (!photos && activeMap === 'meadow') {
+    // 草原の地面：真夏の日差しと青空が斜めに照り返して、地面が白っぽい水色に浮くのを抑える（土と枯れ草はほとんど光らない）
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directSpecular *= 0.12; reflectedLight.indirectSpecular *= 0.1;`);
+    };
+    mat.customProgramCacheKey = () => 'terrain-meadow';
+  }
   return [outer, inner].map((g, i) => {
     const mesh = new THREE.Mesh(g, mat);
     mesh.receiveShadow = true;

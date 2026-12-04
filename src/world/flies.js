@@ -1,21 +1,54 @@
-// 水辺を飛び回る小さな虫（舌で捕まえられる）
+// 水辺を飛び回る小さな虫と、草原の草むらにひそむバッタ（どちらも舌で捕まえられる）
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../noise.js';
 import { heightAt, pondDistance, grassDensityAt, WATER_Y, getActiveMap } from './terrain.js';
 
+const _c = new THREE.Color();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 export class Flies {
-  constructor(scene, { count = 40 } = {}) {
+  constructor(scene, { count = 40, hoppers = 0 } = {}) {
     this.rnd = mulberry32(404);
     this.t = 0;
     this.flies = [];
-    for (let i = 0; i < count; i++) {
+    this.onFlee = null;
+    this.scarePrev = new THREE.Vector3();
+    this.scareSpeed = 0;
+    const total = count + hoppers;
+    for (let i = 0; i < total; i++) {
       const f = { anchor: new THREE.Vector3(), pos: new THREE.Vector3(), prev: new THREE.Vector3(), alive: true, respawn: 0, ph: this.rnd() * 100, sp: 0.6 + this.rnd() * 0.8 };
+      if (i >= count) Object.assign(f, { kind: 'hopper', vel: new THREE.Vector3(), air: false, idle: 2 + this.rnd() * 6, yaw: this.rnd() * 6.28 });
       this.place(f);
       this.flies.push(f);
     }
+    count = total;
+    // バッタ：細長い胴、低い頭、太く折れた後ろ脚と細い触角。くすんだ草色に、背は少し褐色
+    const hb = new THREE.SphereGeometry(1, 10, 6).scale(0.0026, 0.003, 0.0095);
+    const head = new THREE.SphereGeometry(1, 8, 5).scale(0.0024, 0.0028, 0.0032).translate(0, -0.0004, 0.0092);
+    const parts = [hb, head];
+    for (const sx of [-1, 1]) {
+      // 後ろ脚：太ももは胴の横に沿って斜め上へ、すねは折り返して下へ
+      parts.push(new THREE.CylinderGeometry(0.0008, 0.0014, 0.0095, 5).rotateX(Math.PI / 2 - 0.35).translate(sx * 0.0029, 0.0018, -0.004));
+      parts.push(new THREE.CylinderGeometry(0.0004, 0.0005, 0.009, 4).rotateX(Math.PI / 2 + 0.55).translate(sx * 0.0032, -0.0006, -0.0055));
+      // 前脚と中脚（短く細い）
+      for (const z of [0.005, 0.0015]) parts.push(new THREE.CylinderGeometry(0.00025, 0.00025, 0.004, 3).rotateZ(sx * 0.9).translate(sx * 0.0028, -0.0022, z));
+      // 触角
+      parts.push(new THREE.CylinderGeometry(0.00012, 0.00015, 0.008, 3).rotateX(Math.PI / 2 - 0.5).rotateY(sx * 0.25).translate(sx * 0.001, 0.0022, 0.0145));
+    }
+    const hg = mergeGeometries(parts.map((g) => g.toNonIndexed ? (g.index ? g.toNonIndexed() : g) : g));
+    // 背中側を褐色に（頂点色）
+    const hp = hg.attributes.position, hc = new Float32Array(hp.count * 3);
+    for (let k = 0; k < hp.count; k++) {
+      const top = THREE.MathUtils.smoothstep(hp.getY(k), 0.0012, 0.003);
+      _c.setRGB(0.44 + 0.1 * top, 0.5 - 0.08 * top, 0.2 - 0.04 * top, THREE.SRGBColorSpace); // 色は sRGB で指定して線形へ
+      hc[k * 3] = _c.r; hc[k * 3 + 1] = _c.g; hc[k * 3 + 2] = _c.b;
+    }
+    hg.setAttribute('color', new THREE.BufferAttribute(hc, 3));
+    this.hopperMesh = new THREE.InstancedMesh(hg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, envMapIntensity: 0.3 }), count);
+    this.hopperMesh.castShadow = true;
+    this.hopperMesh.frustumCulled = false;
+    scene.add(this.hopperMesh);
 
     // 胴体
     const body = new THREE.SphereGeometry(1, 8, 6);
@@ -41,7 +74,7 @@ export class Flies {
     dg.fillStyle = grad;
     dg.fillRect(0, 0, 32, 32);
     this.glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({
-      map: new THREE.CanvasTexture(dot), color: 0xfff2c0, size: 0.035, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
+      map: new THREE.CanvasTexture(dot), color: 0xfff2c0, size: 0.035, transparent: true, opacity: getActiveMap() === 'meadow' ? 0.12 : 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     for (const o of [this.bodies, this.wings, this.glow]) { o.frustumCulled = false; scene.add(o); }
     this.bodies.castShadow = true;
@@ -54,7 +87,7 @@ export class Flies {
     const rnd = this.rnd;
     for (let tries = 0; tries < 200; tries++) {
       const small = getActiveMap() === 'pond';
-      const a = rnd() * Math.PI * 2, r = small ? 0.3 + rnd() * 5 : 2 + rnd() * 16;
+      const a = rnd() * Math.PI * 2, r = small ? 0.3 + rnd() * 5 : 0.4 + rnd() * 2.5; // 草原は歩ける範囲（半径約3m）の中に
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const pd = pondDistance(x, z);
       const h = heightAt(x, z);
@@ -62,7 +95,7 @@ export class Flies {
         ? (pd > 1.6 && pd < 2.8) || (h < WATER_Y - 0.1 && rnd() < 0.5)
         : (pd > 8.5 && pd < 16) || (h < WATER_Y - 0.2 && rnd() < 0.5) || grassDensityAt(x, z) > 0.5;
       if (!ok) continue;
-      f.anchor.set(x, Math.max(h, WATER_Y) + (small ? 0.04 + rnd() * 0.25 : 0.12 + rnd() * 0.45), z);
+      f.anchor.set(x, Math.max(h, WATER_Y) + (f.kind === 'hopper' ? 0.012 : small ? 0.04 + rnd() * 0.25 : 0.05 + rnd() * 0.25), z);
       f.pos.copy(f.anchor);
       f.prev.copy(f.anchor);
       return;
@@ -90,9 +123,46 @@ export class Flies {
     f.respawn = this.t + 10 + this.rnd() * 10;
   }
 
+  // バッタ：じっとしていて、ときどき跳ぶ。カエルが勢いよく近づくと遠くへ跳んで逃げる（そっと近づけば気づかれにくい）
+  updateHopper(f, i, dt, scare) {
+    if (f.air) {
+      f.vel.y -= 9.8 * dt;
+      f.pos.addScaledVector(f.vel, dt);
+      const g = heightAt(f.pos.x, f.pos.z) + 0.012;
+      if (f.pos.y <= g && f.vel.y < 0) { f.pos.y = g; f.air = false; f.anchor.copy(f.pos); f.idle = 3 + this.rnd() * 7; }
+    } else {
+      f.idle -= dt;
+      let flee = 0;
+      if (scare) {
+        const d = Math.hypot(f.pos.x - scare.x, f.pos.z - scare.z);
+        if (d < (this.scareSpeed > 0.25 ? 0.3 : 0.07)) flee = 1;
+      }
+      if (flee || f.idle < 0) {
+        let a = flee ? Math.atan2(f.pos.x - scare.x, f.pos.z - scare.z) + (this.rnd() - 0.5) * 1.2 : this.rnd() * 6.28;
+        // 歩ける範囲の外へは跳ばない（端では内側へ向きを変える）
+        const r = Math.hypot(f.pos.x, f.pos.z);
+        if (r > 2.2 && Math.sin(a) * f.pos.x + Math.cos(a) * f.pos.z > 0) a = Math.atan2(-f.pos.x, -f.pos.z) + (this.rnd() - 0.5);
+        const hs = flee ? 1.0 + this.rnd() * 0.6 : 0.4 + this.rnd() * 0.3;
+        f.vel.set(Math.sin(a) * hs, flee ? 1.5 + this.rnd() * 0.5 : 0.9, Math.cos(a) * hs);
+        f.yaw = a;
+        f.air = true;
+        if (flee && this.onFlee) this.onFlee(f);
+      }
+    }
+    const pitch = f.air ? -Math.atan2(f.vel.y, Math.hypot(f.vel.x, f.vel.z)) * 0.6 : 0;
+    _q.setFromEuler(_e.set(pitch, f.yaw, 0, 'YXZ'));
+    this.hopperMesh.setMatrixAt(i, _m.compose(f.pos, _q, _s.set(1, 1, 1)));
+  }
+
   update(dt, scare = null) {
     this.t += dt;
     const t = this.t;
+    if (scare) {
+      // カエルの移動の速さ（バッタが気づくかどうか）
+      const v = Math.hypot(scare.x - this.scarePrev.x, scare.z - this.scarePrev.z) / Math.max(dt, 1e-3);
+      this.scareSpeed += (Math.min(v, 3) - this.scareSpeed) * Math.min(1, dt * 6);
+      this.scarePrev.copy(scare);
+    }
     const gp = this.glow.geometry.attributes.position;
     this.flies.forEach((f, i) => {
       if (!f.alive) {
@@ -100,9 +170,19 @@ export class Flies {
         _m.makeScale(0, 0, 0);
         this.bodies.setMatrixAt(i, _m);
         this.wings.setMatrixAt(i, _m);
+        this.hopperMesh.setMatrixAt(i, _m);
         gp.setXYZ(i, 0, -999, 0);
         return;
       }
+      if (f.kind === 'hopper') {
+        this.updateHopper(f, i, dt, scare);
+        _m.makeScale(0, 0, 0);
+        this.bodies.setMatrixAt(i, _m);
+        this.wings.setMatrixAt(i, _m);
+        gp.setXYZ(i, f.pos.x, f.pos.y + 0.01, f.pos.z);
+        return;
+      }
+      this.hopperMesh.setMatrixAt(i, _m.makeScale(0, 0, 0));
       // すみかの周りをふらふら、ときどき素早く移動
       const p = f.ph, sp = f.sp;
       f.prev.copy(f.pos);
@@ -123,6 +203,7 @@ export class Flies {
       gp.setXYZ(i, f.pos.x, f.pos.y, f.pos.z);
     });
     this.bodies.instanceMatrix.needsUpdate = true;
+    this.hopperMesh.instanceMatrix.needsUpdate = true;
     this.wings.instanceMatrix.needsUpdate = true;
     gp.needsUpdate = true;
   }

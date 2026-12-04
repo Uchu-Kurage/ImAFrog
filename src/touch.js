@@ -1,4 +1,6 @@
 // スマホ用タッチ操作：左で移動スティック、右ドラッグで視点、ピンチで距離、ボタン類
+import { HOP_TILT } from './input.js';
+
 const STICK_R = 56;
 
 export function setupTouch(input) {
@@ -59,6 +61,7 @@ export function setupTouch(input) {
       const a = Math.atan2(dy, dx);
       input.stick.x = Math.cos(a) * m;
       input.stick.y = -Math.sin(a) * m;
+      stickEl.classList.toggle('hop', m > HOP_TILT); // 奥まで倒すと跳ねる：外周を光らせて知らせる
       return;
     }
     const p = looks.get(e.pointerId);
@@ -81,7 +84,7 @@ export function setupTouch(input) {
       stickId = null;
       input.stick.active = false;
       input.stick.x = input.stick.y = 0;
-      stickEl.classList.remove('on');
+      stickEl.classList.remove('on', 'hop');
     }
     looks.delete(e.pointerId);
   };
