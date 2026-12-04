@@ -46,7 +46,14 @@ export const WALK_PD = 2.85;
 // ギミック（筧・トンネル）が足す、歩ける範囲
 const walkZones = [];
 export function addWalkZone(fn) { walkZones.push(fn); }
+// 夜の街：建物の正面の間（路地）。壁や看板は登れる
+export const CITY = { front: 3.0, half: 5.0 };
 export function confine(pos) {
+  if (activeMap === 'city') {
+    pos.x = Math.max(-CITY.half, Math.min(CITY.half, pos.x));
+    pos.z = Math.max(-CITY.front + 0.01, Math.min(CITY.front - 0.01, pos.z));
+    return;
+  }
   if (activeMap === 'busstop') {
     // バス停：歩道（車道の手前の縁石まで）と、うしろの草地。東の踏み分け道だけ草原へ抜けられる
     const east = Math.abs(pos.z - BUS_PATH_Z) < 0.45 && pos.x > 2.6;
@@ -138,6 +145,7 @@ function busHeightAt(x, z) {
 }
 
 export function heightAt(x, z) {
+  if (activeMap === 'city') return -0.04; // 舗装と建物の下に隠れる平らな地面
   if (activeMap === 'busstop') return busHeightAt(x, z);
   return activeMap === 'meadow' ? meadowHeightAt(x, z) : pondHeightAt(x, z);
 }
@@ -159,6 +167,7 @@ const _g = new THREE.Color();
 
 function groundColor(x, z, h, ny, c) {
   const r = Math.hypot(x, z);
+  if (activeMap === 'city') return c.setRGB(0.05, 0.05, 0.055);
   if (isOpen()) {
     // 日を浴びた明るい黄緑と、深い緑のまだら。遠くの丘にも濃淡が出るように大小2つのスケールで
     c.copy(cMLush).lerp(cMSun, smoothstep(-0.3, 0.5, nCol(x * 0.03, z * 0.03)));
@@ -337,6 +346,7 @@ export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
     const r = Math.hypot(x, z);
     const meadow = isOpen();
     let d = (activeMap === 'meadow' ? smoothstep(0.1, 0.4, h) : activeMap === 'busstop' ? 1 : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
+    if (activeMap === 'city') d = 0;
     // バス停：車道と歩道には生えない
     if (activeMap === 'busstop') d *= Math.max(smoothstep(0.8, 1.15, z), smoothstep(-8.0, -8.6, z)) * (1 - 0.8 * smoothstep(3.0, 5.0, z) * (1 - smoothstep(60, 90, r)));
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * (meadow ? 0.07 : 0.6), z * (meadow ? 0.07 : 0.6), 2));

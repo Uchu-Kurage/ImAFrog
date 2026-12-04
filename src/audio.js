@@ -124,6 +124,18 @@ export class Sfx {
     src.start(t); src.stop(t + 1.2);
   }
 
+  // 人の足音：濡れた路面を踏む、こもった音
+  step(level = 1) {
+    if (!this.ok) return;
+    const c = this.ctx, t = c.currentTime;
+    const src = c.createBufferSource(); src.buffer = this.noise;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + Math.random() * 300;
+    const env = c.createGain();
+    this.env(env, t, 0.004, 0.25 * level, 0.08);
+    src.connect(lp).connect(env).connect(this.master);
+    src.start(t, Math.random() * 0.5); src.stop(t + 0.12);
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

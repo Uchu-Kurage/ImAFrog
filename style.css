@@ -247,10 +247,3 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-tap-highligh
 .is-touch #talk-hint::before { content: '調べる'; font-size: 13px; }
 .is-touch #talk-hint kbd { display: none; }
 
-/* バスで去ったあとの「つづく」 */
-#to-be-continued {
-  position: fixed; inset: 0; z-index: 98; display: grid; place-items: center;
-  background: #0c1408; opacity: 0; transition: opacity 1.6s;
-}
-#to-be-continued.show { opacity: 1; }
-#to-be-continued .cta { cursor: pointer; }

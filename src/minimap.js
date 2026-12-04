@@ -3,7 +3,7 @@ import { heightAt, WATER_Y } from './world/terrain.js';
 
 // 表示する半径（m）はマップごとに渡す。池は世界の端（20m）がほぼ収まる大きさ
 
-export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log = null, range = 22, tower = null, shore = 0.25, deep = 2.2, road = null } = {}) {
+export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log = null, range = 22, tower = null, shore = 0.25, deep = 2.2, road = null, city = false } = {}) {
   const RANGE = range;
   const ctx = canvas.getContext('2d');
   const S = canvas.width;
@@ -22,7 +22,9 @@ export function createMinimap(canvas, { trees = [], rocks = [], pads = [], log =
       const h = heightAt(x, z);
       const r = Math.hypot(x, z);
       let c;
-      if (road !== null && z < road) {
+      if (city) {
+        c = Math.abs(z) < 1.5 ? [44, 46, 52] : Math.abs(z) < 3 ? [92, 90, 96] : [24, 24, 28]; // 車道・歩道・建物
+      } else if (road !== null && z < road) {
         c = [70, 72, 74]; // 車道
       } else if (road !== null && z < 0.85 && Math.abs(x) < 7) {
         c = [176, 172, 162]; // 歩道

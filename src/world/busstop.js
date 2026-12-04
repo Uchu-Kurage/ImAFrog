@@ -240,9 +240,11 @@ function vmFrontTexture() {
   return { map, emissive, W, H };
 }
 
-function createVendingMachine(scene, colliders) {
+// 夜の街でも使う：x, z, rotY（0 で前面が -Z）、y：置く面の高さ、light：足もとを照らす灯りの強さ
+export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y = SIDEWALK_Y, rotY = 0, light: lightPower = 0.7 } = {}) {
   const g = new THREE.Group();
-  g.position.set(VM.x, SIDEWALK_Y, VM.z);
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
   const { map, emissive, W, H } = vmFrontTexture();
   const front = new THREE.MeshStandardMaterial({ map, color: 0xb8bbbd, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, envMapIntensity: 0.4 }); // 夕方：見本の窓とボタンが灯っている
   const body = new THREE.MeshStandardMaterial({ color: 0xa9adae, roughness: 0.55, metalness: 0.15, envMapIntensity: 0.4 });
@@ -286,8 +288,8 @@ function createVendingMachine(scene, colliders) {
   g.updateMatrixWorld(true);
   colliders.push(main, plinthCol, lever, bin.children[0]);
   // 機械の灯り（足もとをほのかに照らす）
-  const light = new THREE.PointLight(0xdfeaff, 0.7, 2.4, 2);
-  light.position.set(VM.x, SIDEWALK_Y + 1.1, VM.z - VM.d / 2 - 0.6);
+  const light = new THREE.PointLight(0xdfeaff, lightPower, 2.4, 2);
+  light.position.set(0, 1.1, -VM.d / 2 - 0.6).applyMatrix4(g.matrixWorld);
   scene.add(light);
   // レバーの上（ワールド座標）：幼なじみとは別の、アマガエルの居場所
   const top = new THREE.Vector3(leverX, leverY + 0.011, fz - 0.02).applyMatrix4(g.matrixWorld);
@@ -393,8 +395,10 @@ function createBusModel() {
   return { group: g, door, wheels, colMeshes };
 }
 
-class Bus {
-  constructor(scene, world, sfx) {
+// z：車線の位置、stopX：停まる位置、t0：時間割のどこから始めるか、once：一度走り去ったらもう来ない
+export class Bus {
+  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 24 - 10, once = false } = {}) {
+    this.z = z; this.stopX = stopX; this.once = once;
     const { group, door, wheels, colMeshes } = createBusModel();
     this.group = group; this.door = door; this.wheels = wheels;
     scene.add(group);
@@ -402,7 +406,7 @@ class Bus {
     this.sfx = sfx;
     // 時間割（秒）：待ち → 近づいて停まる → ドアを開けて待つ → 走り去る
     this.T = { gone: 24, arrive: 8, dwell: 13, depart: 9 };
-    this.t = 24 - 10; // 最初のバスは始めて10秒ほどで来る
+    this.t = t0; // バス停では、最初のバスは始めて10秒ほどで来る
     this.x = 999;
     this.speed = 0;
     this.phase = 'gone';
@@ -414,18 +418,18 @@ class Bus {
 
   place(x) {
     this.x = x;
-    this.group.position.set(x, ROAD_Y, BUS_Z);
+    this.group.position.set(x, ROAD_Y, this.z);
     this.group.updateMatrixWorld(true);
-    this.part.setMatrix(this._m.makeTranslation(x, ROAD_Y, BUS_Z));
+    this.part.setMatrix(this._m.makeTranslation(x, ROAD_Y, this.z));
   }
 
   update(dt) {
     const T = this.T;
     this.t += dt;
     const total = T.gone + T.arrive + T.dwell + T.depart;
-    if (this.t > total) this.t -= total;
-    let t = this.t, x, phase;
-    const stopX = STOP_X;
+    if (this.t > total) { if (this.once) { this.t = total; this.gone = true; } else this.t -= total; }
+    let t = this.gone ? 0 : this.t, x, phase;
+    const stopX = this.stopX;
     if (t < T.gone) { phase = 'gone'; x = 999; }
     else if ((t -= T.gone) < T.arrive) { phase = 'arrive'; const u = t / T.arrive; x = stopX + 75 * (1 - u) * (1 - u); }
     else if ((t -= T.arrive) < T.dwell) { phase = 'dwell'; x = stopX; this.dwellT = t; }
@@ -450,7 +454,7 @@ class Bus {
       leaf.position.z = BUS.W / 2 + 0.005 + 0.06 * Math.sin(Math.PI * Math.min(1, this.doorOpen * 1.3));
     });
     // エンジン音：近いほど大きく、加速中は高く
-    const dist = Math.hypot(this.x, BUS_Z);
+    const dist = Math.hypot(this.x, this.z);
     const level = phase === 'gone' ? 0 : Math.min(1, 9 / (dist + 3));
     this.sfx?.engine(level, phase === 'depart' ? 1 : phase === 'arrive' ? 0.6 : 0.35);
   }

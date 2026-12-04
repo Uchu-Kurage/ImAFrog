@@ -205,10 +205,33 @@ const scenarios = {
       return { onBus, stayed, busX: +bus.x.toFixed(1), frogX: +F.pos.x.toFixed(1) };
     });
     await shot(page, 'busstop-ride');
-    await page.waitForTimeout(4000);
-    ride.continued = await page.evaluate(() => !!document.getElementById('to-be-continued'));
-    await shot(page, 'busstop-end');
+    await page.waitForTimeout(5000);
+    ride.toCity = page.url().includes('map=city');
     return { climb, ride };
+  },
+  // 夜の街：バスを降りて、バスが走り去り、人が歩きだす。水たまりを歩くと波紋。居酒屋の壁とネオン看板を登る
+  async city(page) {
+    await shot(page, 'city-arrive');
+    const r = await page.evaluate(async () => {
+      const g = window.__game, F = g.frog, out = {};
+      for (let i = 0; i < 120 && !g.bus.gone; i++) await new Promise((r) => setTimeout(r, 100));
+      out.busGone = !!g.bus.gone;
+      await new Promise((r) => setTimeout(r, 1500));
+      // 水たまり（-0.6, -0.4）を歩いて横切る
+      await window.__goto(-2.0, -0.4, { timeout: 25, near: 0.1, hop: true, label: 'to-puddle' });
+      const n0 = g.scene.children.length;
+      await window.__goto(0.8, -0.4, { timeout: 20, near: 0.1, label: 'through-puddle' });
+      // 居酒屋の前へ行き、壁をよじ登る
+      await window.__goto(1.7, 2.8, { timeout: 25, near: 0.08, hop: true, label: 'to-izakaya' });
+      F.input.keys.add('KeyW');
+      let maxY = 0;
+      for (let i = 0; i < 80; i++) { g.rig.yaw = Math.PI; g.rig.pitch = 0.3; maxY = Math.max(maxY, F.pos.y); await new Promise((r) => setTimeout(r, 100)); }
+      F.input.keys.delete('KeyW');
+      out.wallClimbY = +maxY.toFixed(2);
+      return out;
+    });
+    await shot(page, 'city-climb');
+    return r;
   },
   // 草原：ぐるりと歩いて、南の岩の間から池へ帰る
   async meadow(page) {
@@ -366,6 +389,7 @@ await runSet('pc', '', ['vistas', 'rim', 'npc', 'slide', 'tunnel']);
 if (!ONLY || ONLY.includes('exit')) await runSet('pc', '', ['exit']);
 if (!ONLY || ONLY.includes('meadow')) await runSet('meadow', '?map=meadow', ['meadow']);
 if (!ONLY || ONLY.includes('busstop')) await runSet('busstop', '?map=busstop', ['busstop']);
+if (!ONLY || ONLY.includes('city')) await runSet('city', '?map=city&from=bus', ['city']);
 if (!ONLY || ONLY.includes('mobile')) {
   const { page, errors, loadSec } = await openGame('', { ...devices['iPhone 13 landscape'] });
   const fps = await page.evaluate(() => new Promise((r) => setTimeout(() => r(window.__fps()), 3000)));

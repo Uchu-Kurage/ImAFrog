@@ -6,6 +6,9 @@ import { heightAt, pondDistance, grassDensityAt, WATER_Y, getActiveMap, SIDEWALK
 import { VM } from './busstop.js';
 
 const _c = new THREE.Color();
+// 虫が集まる灯りの位置（夜の街）
+let flySpots = [];
+export function setFlySpots(list) { flySpots = list; }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 export class Flies {
@@ -86,6 +89,13 @@ export class Flies {
   // 岸辺や草むら、水面の上にすみかを決める
   place(f) {
     const rnd = this.rnd;
+    if (getActiveMap() === 'city' && flySpots.length) {
+      // 夜の街：ちょうちんや自販機の灯りに集まる蛾
+      const L = flySpots[Math.floor(rnd() * flySpots.length)];
+      f.anchor.set(L.x + (rnd() - 0.5) * 0.7, L.y + (rnd() - 0.5) * 0.6, L.z + (rnd() - 0.5) * 0.5);
+      f.pos.copy(f.anchor); f.prev.copy(f.anchor);
+      return;
+    }
     if (getActiveMap() === 'busstop') {
       // バス停：半分は自動販売機の灯りのまわりに集まり、残りは歩道のうしろの草むら
       if (rnd() < 0.55) f.anchor.set(VM.x + (rnd() - 0.5) * 0.9, SIDEWALK_Y + 0.7 + rnd() * 1.1, VM.z - VM.d / 2 - 0.08 - rnd() * 0.3);

@@ -20,7 +20,8 @@ import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
 import { createMeadow, createClouds } from './world/meadow.js';
-import { createBusStop, STOP_X } from './world/busstop.js';
+import { createBusStop, STOP_X, Bus } from './world/busstop.js';
+import { createCity, CITY_BUS, puddleAt } from './world/city.js';
 import { createPollen, WaterFx } from './world/fx.js';
 import { Collider, WorldCollider } from './collision.js';
 import { FrogModel } from './frog/model.js';
@@ -30,7 +31,7 @@ import { Input, IS_TOUCH } from './input.js';
 import { setupTouch } from './touch.js';
 import { Npc, VM_LOOKS } from './npc.js';
 import { Narration, Bubble } from './narration.js';
-import { Flies } from './world/flies.js';
+import { Flies, setFlySpots } from './world/flies.js';
 import { Sfx } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -46,15 +47,18 @@ async function progress(p, text) {
 }
 
 async function init() {
-  // マップ：池（はじまり）→ 草原（真夏の晴天）→ バス停（夕方）
-  const MAP = ['meadow', 'busstop'].includes(params.get('map')) ? params.get('map') : 'pond';
+  // マップ：池（はじまり）→ 草原（真夏の晴天）→ バス停（夕方）→ バスで夜の街へ
+  const MAP = ['meadow', 'busstop', 'city'].includes(params.get('map')) ? params.get('map') : 'pond';
   const OPEN = MAP !== 'pond';
   const DUSK = MAP === 'busstop';
+  const NIGHT = MAP === 'city';
   const IS_MEADOW = OPEN;
   if (MAP === 'meadow') SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
   if (DUSK) SUN_DIR.set(-0.8, 0.12, -0.58).normalize(); // バス停は夕方：西の低い太陽
+  if (NIGHT) SUN_DIR.set(0.35, 0.72, 0.6).normalize(); // 夜の街：通りの上の月
   patchFog(SUN_DIR, MAP === 'meadow' ? { gildColor: [0.95, 0.97, 1.0], gildAmt: 0.3, addColor: [0.9, 0.95, 1.0], addAmt: 0.4 }
-    : DUSK ? { gildColor: [1.0, 0.6, 0.34], gildAmt: 0.75, addColor: [1.0, 0.72, 0.42], addAmt: 1.2 } : undefined);
+    : DUSK ? { gildColor: [1.0, 0.6, 0.34], gildAmt: 0.75, addColor: [1.0, 0.72, 0.42], addAmt: 1.2 }
+    : NIGHT ? { gildColor: [0.4, 0.42, 0.55], gildAmt: 0.2, addColor: [0.5, 0.55, 0.7], addAmt: 0.15 } : undefined);
   // --- レンダラー ---
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const pixelRatio = Math.min(devicePixelRatio, LOW ? 1.25 : 1.5);
@@ -96,10 +100,11 @@ async function init() {
         uniforms: {
           uSun: { value: SUN_DIR },
           // 夕方：地平線は茜色、上へいくほど藍色。太陽のまわりは橙ににじむ
-          uHorizon: { value: new THREE.Color(...(DUSK ? [1.0, 0.56, 0.32] : [0.72, 0.84, 0.96])) },
-          uZenith: { value: new THREE.Color(...(DUSK ? [0.09, 0.15, 0.36] : [0.05, 0.27, 0.82])) },
-          uHalo: { value: new THREE.Color(...(DUSK ? [1.0, 0.62, 0.3] : [0.97, 0.98, 1.0])) },
-          uDisc: { value: new THREE.Color(...(DUSK ? [1.0, 0.7, 0.4] : [1.0, 0.97, 0.9])) },
+          // 夜：街の灯りで地平線がにごった橙に明るみ、上は暗い紺。月は小さく白い
+          uHorizon: { value: new THREE.Color(...(NIGHT ? [0.075, 0.05, 0.06] : DUSK ? [1.0, 0.56, 0.32] : [0.72, 0.84, 0.96])) },
+          uZenith: { value: new THREE.Color(...(NIGHT ? [0.004, 0.006, 0.016] : DUSK ? [0.09, 0.15, 0.36] : [0.05, 0.27, 0.82])) },
+          uHalo: { value: new THREE.Color(...(NIGHT ? [0.06, 0.065, 0.09] : DUSK ? [1.0, 0.62, 0.3] : [0.97, 0.98, 1.0])) },
+          uDisc: { value: new THREE.Color(...(NIGHT ? [0.6, 0.62, 0.66] : DUSK ? [1.0, 0.7, 0.4] : [1.0, 0.97, 0.9])) },
         },
         vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: [
@@ -174,6 +179,14 @@ async function init() {
     scene.fog = new THREE.FogExp2(0xc8987a, 0.008);
   }
   if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、ひと気のないバス停。ときどき、バスが来る。';
+  // 夜の街：月明かりはごく弱く、光はネオンと店の灯りが主役。空からの環境光はほぼ消す
+  if (NIGHT) {
+    sun.intensity = 0.35; sun.color.set(0x8aa0d0);
+    scene.environmentIntensity = 0.015; hemi.intensity = 0.4; hemi.color.set(0x2a3456); hemi.groundColor.set(0x1c1612);
+    renderer.toneMappingExposure = 1.0;
+    scene.fog = new THREE.FogExp2(0x15131c, 0.022);
+    document.querySelector('#start .lead').textContent = '雨あがりの夜の街。ネオンが水たまりに映っている。';
+  }
   let chosenMap = MAP;
   document.querySelectorAll('.map-btn').forEach((b) => {
     b.classList.toggle('sel', b.dataset.map === MAP);
@@ -193,17 +206,10 @@ async function init() {
     setTimeout(() => location.assign(url), 550);
   };
   // バスに乗って行ってしまった：しばらく揺られてから暗転し、「つづく」
+  // バスに乗って行ってしまった：しばらく揺られてから暗転し、夜の街へ
   const rideAway = () => {
-    narration.say(['バスは、海のほうへ走りだした。'], { interrupt: true });
-    try { sessionStorage.setItem('frog.caught', String(frog.caught)); } catch { /* 保存できない環境 */ }
-    setTimeout(() => {
-      const d = document.createElement('div');
-      d.id = 'to-be-continued';
-      d.innerHTML = '<div class="start-card"><div class="title">つづく</div><p class="lead">次の場所は、まだ準備中です。</p><div class="cta">バス停にもどる</div></div>';
-      document.body.appendChild(d);
-      requestAnimationFrame(() => d.classList.add('show'));
-      d.querySelector('.cta').addEventListener('click', () => location.assign('?map=busstop'));
-    }, 3500);
+    narration.say(['バスは、暮れていく道を走りだした。'], { interrupt: true });
+    setTimeout(() => goMap('?map=city&from=bus'), 3500);
   };
 
   // 池のマップは実物を撮影した素材を使う
@@ -224,7 +230,7 @@ async function init() {
   let startLeaf = null;
   let gimLayout = null, gimRock = null, slide = null, tunnel = null, scannedRocks = null;
   let pondCenter = null;
-  let busStop = null, bus = null;
+  let busStop = null, bus = null, city = null, cityPeople = false, puddleT = 0;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
@@ -271,6 +277,11 @@ async function init() {
     await progress(0.5, '草原をひろげています…');
     const meadow = createMeadow(scene, colliders, { low: LOW });
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, trees: meadow.trees, rocks: meadow.rocks });
+  } else if (MAP === 'city') {
+    await progress(0.5, '夜の街をつくっています…');
+    city = createCity(scene, colliders, { low: LOW });
+    setFlySpots(city.lights);
+    minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, city: true });
   } else {
     await progress(0.5, 'バス停をつくっています…');
     busStop = createBusStop(scene, colliders);
@@ -298,6 +309,7 @@ async function init() {
   const grass = createGrass(buildGrassTexture(), MAP === 'meadow'
     ? { count: LOW ? 80000 : 200000, patch: 11, tall: true }
     : MAP === 'busstop' ? { count: LOW ? 60000 : 150000, patch: 9, tall: true } // 歩道のうしろの夏草
+    : MAP === 'city' ? { count: 1000 } // 街に草はない
     : { count: LOW ? 70000 : 240000 });
   scene.add(grass.mesh);
 
@@ -317,7 +329,7 @@ async function init() {
   frogModel.root.scale.setScalar(1 / 6); // 体長約3cmのアマガエル
   scene.add(frogModel.root);
   const frog = new FrogController(collider, input, camera, fx);
-  const flies = new Flies(scene, MAP === 'meadow' ? { count: LOW ? 14 : 20, hoppers: 10 } : MAP === 'busstop' ? { count: LOW ? 16 : 24 } : { count: LOW ? 28 : 44 });
+  const flies = new Flies(scene, MAP === 'meadow' ? { count: LOW ? 14 : 20, hoppers: 10 } : MAP === 'busstop' ? { count: LOW ? 16 : 24 } : MAP === 'city' ? { count: LOW ? 12 : 18 } : { count: LOW ? 28 : 44 });
   frog.flies = flies;
   if (slide) frog.slides.push(slide);
   // 草原：バッタが逃げると草がかさっと鳴る。最初の一度だけ、ナレーションで気づかせる
@@ -337,6 +349,8 @@ async function init() {
   const sfx = new Sfx();
   if (npc) npc.sfx = sfx;
   if (busStop) bus = busStop.makeBus(collider, sfx);
+  // 夜の街：乗ってきたバスが停まっていて、しばらくすると走り去る（もう来ない）
+  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 24 + 8 + 13 - 6, once: true });
   const narration = new Narration();
   const bubble = new Bubble(camera);
   const story = { metNpc: false, leaving1: !!params.get('from'), leaving2: false }; // 帰ってきたときは見送りの声はもうない
@@ -345,7 +359,11 @@ async function init() {
     else if (type === 'tongue') sfx.tongue();
     else if (type === 'gulp') sfx.gulp();
     else if (type === 'splash') sfx.splash(v);
-    else if (type === 'land') sfx.land(v);
+    else if (type === 'land') {
+      sfx.land(v);
+      // 水たまりに着地：ぴちゃっと跳ねて波紋
+      if (MAP === 'city' && frog.pos.y < 0.05 && puddleAt(frog.pos.x, frog.pos.z)) { sfx.splash(0.15 + v * 0.03); fx.ripple(frog.pos.x, frog.pos.z, 0.3, 1, 1.4); }
+    }
     else if (type === 'slide') sfx.splash(0.25);
     else if (type === 'catch') {
       const el = $('bugs');
@@ -356,12 +374,14 @@ async function init() {
   };
   if (MAP === 'pond') frog.respawn(startLeaf.x, startLeaf.z, new THREE.Vector3(0, 0, -1), startLeaf.y + 0.03);
   else if (MAP === 'meadow') frog.respawn(0, 2.0, new THREE.Vector3(0, 0, -1));
+  else if (MAP === 'city') frog.respawn(CITY_BUS.stopX + 1.6, 1.85, new THREE.Vector3(-1, 0, 0), 0.12 + 0.016); // バスを降りた歩道。走り去るバスのほう（西）を向いて
   else frog.respawn(0.15, 0.1, new THREE.Vector3(0, 0, -1), SIDEWALK_Y + 0.016); // 歩道の上、車道を向いて
   // 別のマップから歩いてきたときは、その入口に立っている（R で戻るのは本来のスタート地点のまま）
   const ARRIVED = params.get('from');
   if (ARRIVED) {
     const home = { spawn: frog.spawn.clone(), y: frog.spawnY };
-    if (MAP === 'pond') { const z = -14.6; frog.respawn(Math.sin(z * 0.35) * 0.35, z, new THREE.Vector3(0, 0, 1)); }
+    if (MAP === 'city') { /* バスを降りた場所（上のスタート地点と同じ） */ }
+    else if (MAP === 'pond') { const z = -14.6; frog.respawn(Math.sin(z * 0.35) * 0.35, z, new THREE.Vector3(0, 0, 1)); }
     else if (MAP === 'busstop') frog.respawn(4.2, BUS_PATH_Z, new THREE.Vector3(-1, 0, 0)); // 東の踏み分け道から
     else if (ARRIVED === 'busstop') frog.respawn(0, -2.9, new THREE.Vector3(0, 0, 1)); // 草原の北から
     else frog.respawn(0, 2.9, new THREE.Vector3(0, 0, -1));
@@ -371,7 +391,8 @@ async function init() {
   const rig = new CameraRig(camera, collider);
   if (MAP === 'meadow') { rig.dist = 0.48; rig.pitch = 0.3; } // 草の上から見る
   if (ARRIVED && (MAP === 'pond' || ARRIVED === 'busstop')) rig.yaw = Math.PI;
-  if (ARRIVED && MAP === 'busstop') rig.yaw = Math.PI / 2; // 西（バス停）を向いた背中から // 池へ下りてきた：南（池）を向いた背中から
+  if (ARRIVED && MAP === 'busstop') rig.yaw = Math.PI / 2;
+  if (MAP === 'city') { rig.yaw = Math.PI / 2 - 0.35; rig.pitch = 0.22; } // 西を向いた背中から：左に走り去るバス、右に居酒屋 // 西（バス停）を向いた背中から // 池へ下りてきた：南（池）を向いた背中から
   rig.snap(frog.pos);
 
   // 接地影（小さなカエルを地面になじませる）
@@ -391,7 +412,8 @@ async function init() {
   godRays.intensity = OPEN ? 0 : 2.2;
   if (params.get('rays') !== '0') composer.addPass(godRays);
   // 草原：太陽と白い雲がにじむ、眩しい晴天のグレア
-  if (OPEN) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), LOW ? 0.28 : 0.35, 0.6, 1.4));
+  if (NIGHT) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), LOW ? 0.5 : 0.6, 0.5, 1.0)); // ネオンのにじみ
+  else if (OPEN) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), LOW ? 0.28 : 0.35, 0.6, 1.4));
   composer.addPass(new OutputPass());
   // 表示空間での色調整：コントラスト・彩度・暖色寄りのハイライト・周辺減光
   const gradePass = new ShaderPass({
@@ -471,6 +493,7 @@ async function init() {
     $('start').classList.add('arrive');
     document.querySelector('#start .lead').textContent = MAP === 'pond' ? '小道を下って、池のほとりへ戻ってきた。'
       : MAP === 'busstop' ? '草のあいだを抜けると、夕日のさすアスファルトの道に出た。'
+      : MAP === 'city' ? 'バスを降りると、雨あがりの夜の街だった。'
       : ARRIVED === 'busstop' ? '踏み分け道をもどって、草原へ帰ってきた。' : '小道を抜けると、草原がひらけていた。';
     chosenMap = MAP;
   }
@@ -501,7 +524,7 @@ async function init() {
   document.body.appendChild(talkHint);
   let talkTap = false;
   talkHint.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); talkTap = true; });
-  window.__game = { bus, collider, flies, slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
+  window.__game = { city, bus, collider, flies, slide, tunnel, npc, narration, frog, frogModel, rig, camera, scene, renderer, heightAt, pathFactor, pondDistance };
 
   // --- ループ ---
   // スタート演出：カエルの目の前から上空へ引いて全景を見せ、後ろへ回り込んでいつもの視点へ
@@ -509,7 +532,7 @@ async function init() {
   const INTRO = 5.5;
   const home = { yaw: rig.yaw, pitch: rig.pitch, dist: rig.dist };
   const near = { yaw: Math.PI - 0.5, pitch: 0.12, dist: 0.09 };
-  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : MAP === 'busstop' ? 1.6 : 1.0 };
+  const wide = { yaw: Math.PI + 0.25, pitch: 0.72, dist: MAP === 'pond' ? 1.05 : MAP === 'busstop' ? 1.6 : MAP === 'city' ? 1.8 : 1.0 };
   // 演出中だけ、カエルの足もとに淡く光る輪を出して居場所を示す
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
     color: 0xfff0c0, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
@@ -563,6 +586,16 @@ async function init() {
       if (intro) updateIntro(dt);
       else rig.input(input.mouseDX, input.mouseDY, input.wheel);
       if (bus) bus.update(dt); // バスを先に動かし、貼りついたカエルを運ぶ
+      if (city) {
+        // バスが走り去ったら、人が通りを行き交いはじめる
+        if (!cityPeople && (!bus || bus.gone || bus.x < -12)) { city.startPeople(sfx); cityPeople = true; }
+        city.update(dt, frog.pos);
+        // 水たまりを歩くと波紋が広がる
+        puddleT -= dt;
+        if (puddleT <= 0 && frog.state === 'stick' && frog.pos.y < 0.05 && frog.anim.move && puddleAt(frog.pos.x, frog.pos.z)) {
+          fx.ripple(frog.pos.x, frog.pos.z, 0.12, 0.8, 1.0); puddleT = 0.35;
+        }
+      }
       frog.update(dt);
       if (input.pressed('KeyH')) helpEl.classList.toggle('hidden');
       if (input.pressed('KeyM')) sfx.toggleMute();
