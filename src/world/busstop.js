@@ -244,7 +244,7 @@ function createVendingMachine(scene, colliders) {
   const g = new THREE.Group();
   g.position.set(VM.x, SIDEWALK_Y, VM.z);
   const { map, emissive, W, H } = vmFrontTexture();
-  const front = new THREE.MeshStandardMaterial({ map, color: 0xb8bbbd, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0.16, roughness: 0.4, envMapIntensity: 0.4 });
+  const front = new THREE.MeshStandardMaterial({ map, color: 0xb8bbbd, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, envMapIntensity: 0.4 }); // 夕方：見本の窓とボタンが灯っている
   const body = new THREE.MeshStandardMaterial({ color: 0xa9adae, roughness: 0.55, metalness: 0.15, envMapIntensity: 0.4 });
   // 本体（前面にテクスチャ）
   const main = new THREE.Mesh(new THREE.BoxGeometry(VM.w, VM.h, VM.d).translate(0, VM.h / 2 + 0.06, 0), [body, body, body, body, front, body]); // +Z 面が前面（下で半回転して車道へ向ける）
@@ -286,8 +286,8 @@ function createVendingMachine(scene, colliders) {
   g.updateMatrixWorld(true);
   colliders.push(main, plinthCol, lever, bin.children[0]);
   // 機械の灯り（足もとをほのかに照らす）
-  const light = new THREE.PointLight(0xdfeaff, 0.6, 1.6, 2);
-  light.position.set(VM.x, SIDEWALK_Y + 1.3, VM.z - VM.d / 2 - 0.25);
+  const light = new THREE.PointLight(0xdfeaff, 0.7, 2.4, 2);
+  light.position.set(VM.x, SIDEWALK_Y + 1.1, VM.z - VM.d / 2 - 0.6);
   scene.add(light);
   // レバーの上（ワールド座標）：幼なじみとは別の、アマガエルの居場所
   const top = new THREE.Vector3(leverX, leverY + 0.011, fz - 0.02).applyMatrix4(g.matrixWorld);
@@ -313,7 +313,8 @@ function createBusModel() {
   const cream = new THREE.MeshStandardMaterial({ color: 0xb9b2a0, roughness: 0.4, metalness: 0.1, envMapIntensity: 0.5 });
   const green = new THREE.MeshStandardMaterial({ color: 0x24603f, roughness: 0.45, metalness: 0.1, envMapIntensity: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.6 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x1b2328, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.6, clearcoat: 1 });
+  // 窓：夕方なので車内灯がともり、暖かい光が透けて見える
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x1b2328, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.6, clearcoat: 1, emissive: 0xffc890, emissiveIntensity: 0.07 });
   const bodyH = H - clear;
   // 車体（角を少し丸めた箱の代わりに、少し小さい箱を重ねて角を落とす）
   const body = new THREE.Mesh(mergeGeometries([
@@ -355,8 +356,8 @@ function createBusModel() {
     new THREE.PlaneGeometry(1.1, 0.2).translate(-L / 2 + 1.4, 2.6, W / 2 + 0.006),
   ]), destMat);
   // バンパー、ライト、ミラー、屋根のクーラー
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xf5f3e8, emissive: 0xfff4d0, emissiveIntensity: 0.4, roughness: 0.2 });
-  const tail = new THREE.MeshStandardMaterial({ color: 0x8a1410, emissive: 0x500000, roughness: 0.3 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xf5f3e8, emissive: 0xfff0c8, emissiveIntensity: 3.0, roughness: 0.2 }); // 夕方なのでライトを点けて走る
+  const tail = new THREE.MeshStandardMaterial({ color: 0x8a1410, emissive: 0xff2010, emissiveIntensity: 1.2, roughness: 0.3 });
   const parts = new THREE.Mesh(mergeGeometries([
     box(0.12, 0.3, W + 0.04, -L / 2 - 0.04, clear + 0.1, 0), box(0.12, 0.3, W + 0.04, L / 2 + 0.04, clear + 0.1, 0),
     box(1.4, 0.22, 1.2, 1.2, H + 0.1, 0),

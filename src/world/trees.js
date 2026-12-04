@@ -7,7 +7,7 @@ import { tubeGeometry } from './geometry.js';
 import { heightAt, pondDistance, stampGrass, pathFactor, WALK_PD } from './terrain.js';
 
 // spots を渡すとその位置に木を立てる（小さな庭池用）。forestR は遠景の森を置く半径の範囲
-export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = null, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1, plants = null }) {
+export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = null, avoid, sunDir, low = false, spots: fixedSpots = null, forestR = [18, 28], mushrooms = true, trunkScale = 1, plants = null, forestKeep = null }) {
   const rnd = mulberry32(4242);
   const noise = createNoise3D(rnd);
 
@@ -203,7 +203,7 @@ export function createTrees(scene, colliders, { bark, leafTex, photoLeaves = nul
   scene.add(leaves);
 
   if (mushrooms) createMushrooms(scene, colliders, trunks, rnd, plants);
-  createForest(scene, rnd, forestR, fixedSpots ? 2.2 : true, leafPhoto ? { leafMat, leafDepth, barkMat, low } : null);
+  createForest(scene, rnd, forestR, forestKeep ? false : fixedSpots ? 2.2 : true, leafPhoto ? { leafMat, leafDepth, barkMat, low } : null, forestKeep);
   trunks.leafMat = leafMat;
   trunks.leafDepth = leafDepth;
   return trunks;
@@ -280,9 +280,11 @@ function createMushrooms(scene, colliders, trunks, rnd, plants = null) {
 }
 
 // 外周の丘に並ぶ遠景の森（軽量）
-function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true, photo = null) {
-  if (photo) return createPhotoForest(scene, rnd, [r0, r1], exitGap, photo);
+// keep(x, z)：森を置いてよい場所（バス停では歩道のうしろだけ）
+function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true, photo = null, keep = null) {
+  if (photo) return createPhotoForest(scene, rnd, [r0, r1], exitGap, photo, keep);
   const count = 900;
+  let keepTries = 0;
   const trunkGeo = new THREE.CylinderGeometry(0.25, 0.45, 1, 6);
   trunkGeo.translate(0, 0.5, 0);
   let crownGeo = new THREE.IcosahedronGeometry(1, 4);
@@ -311,6 +313,7 @@ function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true, photo = n
     let x = Math.cos(a) * r; const z = Math.sin(a) * r;
     const gw = typeof exitGap === 'number' ? exitGap : 5.5;
     if (exitGap && Math.abs(x) < gw && z < -gw * 1.4) x += x < 0 ? -gw * 1.3 : gw * 1.3; // 北の出口通路を空ける
+    if (keep && !keep(x, z) && ++keepTries < 50000) { i--; continue; }
     const h = heightAt(x, z);
     const H = 15 + rnd() * 11;
     q.identity();
@@ -329,8 +332,9 @@ function createForest(scene, rnd, [r0, r1] = [18, 28], exitGap = true, photo = n
 }
 
 // 写真素材の遠景の森：樹皮を巻いた幹と、実物の葉の房を集めた樹冠
-function createPhotoForest(scene, rnd, [r0, r1], exitGap, { leafMat, leafDepth, barkMat, low }) {
+function createPhotoForest(scene, rnd, [r0, r1], exitGap, { leafMat, leafDepth, barkMat, low }, keep = null) {
   const count = low ? 220 : 420;
+  let keepTries = 0;
   const trunkGeo = new THREE.CylinderGeometry(0.62, 1, 1, 14, 1, true);
   trunkGeo.translate(0, 0.5, 0);
   // 樹皮の模様が引きのばされないよう、UV を実寸（太さ 0.5m・高さ 20m 前後）に合わせる
@@ -354,6 +358,7 @@ function createPhotoForest(scene, rnd, [r0, r1], exitGap, { leafMat, leafDepth, 
     let x = Math.cos(a) * r; const z = Math.sin(a) * r;
     const gw = typeof exitGap === 'number' ? exitGap : 5.5;
     if (exitGap && Math.abs(x) < gw && z < -gw * 1.4) x += x < 0 ? -gw * 1.3 : gw * 1.3;
+    if (keep && !keep(x, z) && ++keepTries < 50000) { i--; continue; }
     const h = heightAt(x, z);
     const H = 15 + rnd() * 11;
     const R = 0.25 + rnd() * 0.25;

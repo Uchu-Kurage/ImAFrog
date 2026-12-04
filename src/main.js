@@ -13,13 +13,13 @@ import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafT
 import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor, pondDistance, CURB_Z, SIDEWALK_Y, BUS_PATH_Z } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees, createMushroomsAt } from './world/trees.js';
-import { loadPondPhotos, loadLeafCluster, loadPlants } from './photoTextures.js';
+import { loadPondPhotos, loadLeafCluster, loadPlants, loadPBR } from './photoTextures.js';
 import { gimmickLayout, createSlide, createTunnel } from './world/gimmicks.js';
 import { createMossyRocks, rockTop, createGravel, createLotus, createPothos, createCanopy } from './world/garden.js';
 import { patchFog, GodRaysPass } from './atmosphere.js';
 import { createWater } from './world/pond.js';
 import { createMinimap } from './minimap.js';
-import { createMeadow } from './world/meadow.js';
+import { createMeadow, createClouds } from './world/meadow.js';
 import { createBusStop, STOP_X } from './world/busstop.js';
 import { createPollen, WaterFx } from './world/fx.js';
 import { Collider, WorldCollider } from './collision.js';
@@ -46,12 +46,15 @@ async function progress(p, text) {
 }
 
 async function init() {
-  // マップ：池（はじまり）→ 草原 → バス停。草原とバス停は同じ真夏の晴天
+  // マップ：池（はじまり）→ 草原（真夏の晴天）→ バス停（夕方）
   const MAP = ['meadow', 'busstop'].includes(params.get('map')) ? params.get('map') : 'pond';
   const OPEN = MAP !== 'pond';
+  const DUSK = MAP === 'busstop';
   const IS_MEADOW = OPEN;
-  if (IS_MEADOW) SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
-  patchFog(SUN_DIR, IS_MEADOW ? { gildColor: [0.95, 0.97, 1.0], gildAmt: 0.3, addColor: [0.9, 0.95, 1.0], addAmt: 0.4 } : undefined);
+  if (MAP === 'meadow') SUN_DIR.set(-0.35, 0.62, -0.71).normalize(); // 草原は青空：太陽を高く
+  if (DUSK) SUN_DIR.set(-0.8, 0.12, -0.58).normalize(); // バス停は夕方：西の低い太陽
+  patchFog(SUN_DIR, MAP === 'meadow' ? { gildColor: [0.95, 0.97, 1.0], gildAmt: 0.3, addColor: [0.9, 0.95, 1.0], addAmt: 0.4 }
+    : DUSK ? { gildColor: [1.0, 0.6, 0.34], gildAmt: 0.75, addColor: [1.0, 0.72, 0.42], addAmt: 1.2 } : undefined);
   // --- レンダラー ---
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const pixelRatio = Math.min(devicePixelRatio, LOW ? 1.25 : 1.5);
@@ -90,17 +93,24 @@ async function init() {
       new THREE.SphereGeometry(1200, 24, 12),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false,
-        uniforms: { uSun: { value: SUN_DIR } },
+        uniforms: {
+          uSun: { value: SUN_DIR },
+          // 夕方：地平線は茜色、上へいくほど藍色。太陽のまわりは橙ににじむ
+          uHorizon: { value: new THREE.Color(...(DUSK ? [1.0, 0.56, 0.32] : [0.72, 0.84, 0.96])) },
+          uZenith: { value: new THREE.Color(...(DUSK ? [0.09, 0.15, 0.36] : [0.05, 0.27, 0.82])) },
+          uHalo: { value: new THREE.Color(...(DUSK ? [1.0, 0.62, 0.3] : [0.97, 0.98, 1.0])) },
+          uDisc: { value: new THREE.Color(...(DUSK ? [1.0, 0.7, 0.4] : [1.0, 0.97, 0.9])) },
+        },
         vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: [
-          'varying vec3 vDir; uniform vec3 uSun;',
+          'varying vec3 vDir; uniform vec3 uSun, uHorizon, uZenith, uHalo, uDisc;',
           'void main(){',
           '  vec3 d = normalize(vDir);',
           // 真夏の快晴：地平線は白く霞み、天頂は深い青。太陽のまわりは白く飽和してにじむ
-          '  vec3 col = mix(vec3(0.72, 0.84, 0.96), vec3(0.05, 0.27, 0.82), pow(max(d.y, 0.0), 0.45));',
+          '  vec3 col = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.45));',
           '  float s = max(dot(d, uSun), 0.0);',
-          '  col = mix(col, vec3(0.97, 0.98, 1.0), pow(s, 12.0) * 0.4);',
-          '  col += vec3(1.0, 0.97, 0.9) * (smoothstep(0.9993, 0.9996, s) * 14.0 + pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.5);',
+          `  col = mix(col, uHalo, pow(s, 12.0) * ${DUSK ? '0.75' : '0.4'});`,
+          '  col += uDisc * (smoothstep(0.9993, 0.9996, s) * 14.0 + pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.5);',
           '  gl_FragColor = vec4(col, 1.0);',
           '}',
         ].join('\n'),
@@ -156,9 +166,14 @@ async function init() {
   }
   if (OPEN) { sun.intensity = 5.0; sun.color.set(0xfff6e6); scene.environmentIntensity = 0.3; hemi.intensity = 0.12; renderer.toneMappingExposure = 0.62; }
   if (MAP === 'meadow') document.querySelector('#start .lead').textContent = '鉄塔の立つ夏の草原。南の岩の間から池へ、北の踏み分け道からバス停へ。';
-  // バス停：人工物（白い塗装・コンクリート）が空の照り返しで白く飛ぶので、空からの環境光を弱めて半球光で補う
-  if (MAP === 'busstop') { scene.environmentIntensity = 0.1; hemi.intensity = 0.5; hemi.color.set(0xc4d6ee); hemi.groundColor.set(0x5a5a44); }
-  if (MAP === 'busstop') document.querySelector('#start .lead').textContent = 'ひと気のないバス停。ときどき、バスが来る。';
+  // バス停（夕方）：低い橙の日差しと、藍色の空からの弱い光。人工物が空の照り返しで白く浮かないよう環境光は弱く
+  if (DUSK) {
+    sun.intensity = 3.4; sun.color.set(0xff9c58);
+    scene.environmentIntensity = 0.12; hemi.intensity = 1.6; hemi.color.set(0x8c98c8); hemi.groundColor.set(0x5e4632);
+    renderer.toneMappingExposure = 0.95;
+    scene.fog = new THREE.FogExp2(0xc8987a, 0.008);
+  }
+  if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、ひと気のないバス停。ときどき、バスが来る。';
   let chosenMap = MAP;
   document.querySelectorAll('.map-btn').forEach((b) => {
     b.classList.toggle('sel', b.dataset.map === MAP);
@@ -259,6 +274,15 @@ async function init() {
   } else {
     await progress(0.5, 'バス停をつくっています…');
     busStop = createBusStop(scene, colliders);
+    // ベンチのうしろは森：手前に枝を張った木、その奥に遠景の森（車道の向こうには置かない）
+    await progress(0.58, '森を育てています…');
+    const [barkPhoto, leafCluster] = await Promise.all([loadPBR('bark_willow_02', 2.15), loadLeafCluster()]);
+    createTrees(scene, colliders, {
+      bark: { ...bark, photo: barkPhoto }, leafTex: makeLeafTexture(), photoLeaves: leafCluster, avoid: [], sunDir: SUN_DIR, low: LOW,
+      spots: [{ x: -1.6, z: 4.8 }, { x: 2.3, z: 5.4 }, { x: -5.2, z: 5.0 }, { x: 5.6, z: 4.9 }, { x: 0.4, z: 8.2 }, { x: -3.4, z: 8.6 }, { x: 3.9, z: 9.0 }, { x: -7.6, z: 7.6 }, { x: 8.2, z: 7.8 }],
+      mushrooms: false, trunkScale: 0.45, forestR: [6, 55], forestKeep: (x, z) => z > 5.5 + Math.abs(x) * 0.02 && Math.abs(x) < 50,
+    });
+    createClouds(scene, { tint: 0xffb48a, scale: 0.8 });
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, rocks: busStop.rocks, road: CURB_Z });
   }
   const fx = new WaterFx(scene);
@@ -403,7 +427,7 @@ async function init() {
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }`,
   });
-  composer.addPass(OPEN ? brightPass : gradePass);
+  composer.addPass(MAP === 'meadow' ? brightPass : gradePass); // 夕方のバス停は池と同じ、暖かい色調と周辺減光
   // 軽量設定はMSAAなし（samples: 0）なので、最後にFXAAで輪郭のジャギを抑える
   let fxaa = null;
   if (LOW) {
@@ -446,7 +470,7 @@ async function init() {
     $('start-cta').textContent = IS_TOUCH ? 'タップして続ける' : 'クリックして続ける';
     $('start').classList.add('arrive');
     document.querySelector('#start .lead').textContent = MAP === 'pond' ? '小道を下って、池のほとりへ戻ってきた。'
-      : MAP === 'busstop' ? '草のあいだを抜けると、アスファルトの道に出た。'
+      : MAP === 'busstop' ? '草のあいだを抜けると、夕日のさすアスファルトの道に出た。'
       : ARRIVED === 'busstop' ? '踏み分け道をもどって、草原へ帰ってきた。' : '小道を抜けると、草原がひらけていた。';
     chosenMap = MAP;
   }

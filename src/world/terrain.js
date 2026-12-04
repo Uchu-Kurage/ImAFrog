@@ -167,6 +167,8 @@ function groundColor(x, z, h, ny, c) {
     // 足もと（背の高い草の根元）は日が届きにくく、枯れ草まじりの暗い土色
     c.lerp(cMThatch, (1 - smoothstep(4, 9, r)) * (0.6 + 0.25 * nFine(x * 3, z * 3)));
     c.lerp(cDirt, activeMap === 'busstop' ? 0.25 : smoothstep(0.35, 0.1, h)); // バス停の草地は平らで低いが、土の色は控えめに
+    // バス停のうしろの森：落ち葉と湿った土の林床
+    if (activeMap === 'busstop') c.lerp(cMud, smoothstep(3.0, 5.0, z) * (1 - smoothstep(60, 90, r)) * (0.75 + 0.25 * nFine(x * 2, z * 2)));
     c.lerp(cRock, smoothstep(0.82, 0.62, ny));
     return c;
   }
@@ -336,7 +338,7 @@ export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
     const meadow = isOpen();
     let d = (activeMap === 'meadow' ? smoothstep(0.1, 0.4, h) : activeMap === 'busstop' ? 1 : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
     // バス停：車道と歩道には生えない
-    if (activeMap === 'busstop') d *= Math.max(smoothstep(0.8, 1.15, z), smoothstep(-8.0, -8.6, z));
+    if (activeMap === 'busstop') d *= Math.max(smoothstep(0.8, 1.15, z), smoothstep(-8.0, -8.6, z)) * (1 - 0.8 * smoothstep(3.0, 5.0, z) * (1 - smoothstep(60, 90, r)));
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * (meadow ? 0.07 : 0.6), z * (meadow ? 0.07 : 0.6), 2));
     d *= meadow ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(6, 9, r);
     if (!meadow) d = Math.max(d, 0) * (1 - gravelFactor(x, z)) * (1 - 0.85 * pathFactor(x, z));

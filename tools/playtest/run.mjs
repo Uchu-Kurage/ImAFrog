@@ -188,7 +188,7 @@ const scenarios = {
       const g = window.__game, F = g.frog, bus = g.bus;
       bus.t = bus.T.gone + bus.T.arrive + 0.5;
       await new Promise((r) => setTimeout(r, 600));
-      F.respawn(0.2, -0.7, { x: 0, y: 0, z: -1 }, 0.2);
+      F.respawn(0.2, -0.84, { x: 0, y: 0, z: -1 }, 0.2);
       g.rig.yaw = 0; g.rig.pitch = 0.25;
       await new Promise((r) => setTimeout(r, 800));
       const keys = F.input.keys;

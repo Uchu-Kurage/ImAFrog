@@ -156,7 +156,8 @@ function cumulusTexture(seed) {
   return t;
 }
 
-function createClouds(scene) {
+// tint：雲の色（夕方は茜色に）
+export function createClouds(scene, { tint = 0xffffff, scale = 1 } = {}) {
   const rnd = mulberry32(51);
   // 方位（ラジアン、0 = 北 -Z）、高さ（仰角）、大きさ
   const list = [
@@ -165,10 +166,10 @@ function createClouds(scene) {
     { a: -2.5, el: 0.035, s: 480 }, { a: 3.2, el: 0.02, s: 340 },
   ];
   list.forEach((c, i) => {
-    const mat = new THREE.SpriteMaterial({ map: cumulusTexture(100 + i * 7), fog: false, depthWrite: false, transparent: true });
+    const mat = new THREE.SpriteMaterial({ map: cumulusTexture(100 + i * 7), color: tint, fog: false, depthWrite: false, transparent: true });
     const sp = new THREE.Sprite(mat);
     const R = 900;
-    c.s *= 1.6;
+    c.s *= 1.6 * scale;
     sp.position.set(Math.sin(c.a) * R, R * Math.sin(c.el) + c.s * 0.33, -Math.cos(c.a) * R);
     sp.scale.set(c.s * (1 + rnd() * 0.2), c.s * 0.75, 1);
     sp.renderOrder = -0.5;
