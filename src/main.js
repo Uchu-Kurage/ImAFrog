@@ -100,9 +100,9 @@ async function init() {
         uniforms: {
           uSun: { value: SUN_DIR },
           // 夕方：地平線は茜色、上へいくほど藍色。太陽のまわりは橙ににじむ
-          // 夜：街の灯りで地平線がにごった橙に明るみ、上は暗い紺。月は小さく白い
-          uHorizon: { value: new THREE.Color(...(NIGHT ? [0.075, 0.05, 0.06] : DUSK ? [1.0, 0.56, 0.32] : [0.72, 0.84, 0.96])) },
-          uZenith: { value: new THREE.Color(...(NIGHT ? [0.004, 0.006, 0.016] : DUSK ? [0.09, 0.15, 0.36] : [0.05, 0.27, 0.82])) },
+          // 夜：街の灯りで空全体がうっすら明るい（光害）。地平線はにごった橙、上は暗い紺。月は小さく白い
+          uHorizon: { value: new THREE.Color(...(NIGHT ? [0.15, 0.09, 0.085] : DUSK ? [1.0, 0.56, 0.32] : [0.72, 0.84, 0.96])) },
+          uZenith: { value: new THREE.Color(...(NIGHT ? [0.018, 0.02, 0.035] : DUSK ? [0.09, 0.15, 0.36] : [0.05, 0.27, 0.82])) },
           uHalo: { value: new THREE.Color(...(NIGHT ? [0.06, 0.065, 0.09] : DUSK ? [1.0, 0.62, 0.3] : [0.97, 0.98, 1.0])) },
           uDisc: { value: new THREE.Color(...(NIGHT ? [0.6, 0.62, 0.66] : DUSK ? [1.0, 0.7, 0.4] : [1.0, 0.97, 0.9])) },
         },
@@ -350,7 +350,7 @@ async function init() {
   if (npc) npc.sfx = sfx;
   if (busStop) bus = busStop.makeBus(collider, sfx);
   // 夜の街：乗ってきたバスが停まっていて、しばらくすると走り去る（もう来ない）
-  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 16 + 8 + 13 - 6, once: true });
+  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 16 + 8 + 13 - 6, once: true, night: true });
   const narration = new Narration();
   const bubble = new Bubble(camera);
   const story = { metNpc: false, leaving1: !!params.get('from'), leaving2: false }; // 帰ってきたときは見送りの声はもうない
@@ -374,7 +374,7 @@ async function init() {
   };
   if (MAP === 'pond') frog.respawn(startLeaf.x, startLeaf.z, new THREE.Vector3(0, 0, -1), startLeaf.y + 0.03);
   else if (MAP === 'meadow') frog.respawn(0, 2.0, new THREE.Vector3(0, 0, -1));
-  else if (MAP === 'city') frog.respawn(CITY_BUS.stopX + 1.6, 1.85, new THREE.Vector3(-1, 0, 0), 0.12 + 0.016); // バスを降りた歩道。走り去るバスのほう（西）を向いて
+  else if (MAP === 'city') frog.respawn(CITY_BUS.stopX + 3.0, 2.1, new THREE.Vector3(-1, 0, 0), 0.12 + 0.016); // バスを降りた歩道。走り去るバスのほう（西）を向いて
   else frog.respawn(0.15, 0.1, new THREE.Vector3(0, 0, -1), SIDEWALK_Y + 0.016); // 歩道の上、車道を向いて
   // 別のマップから歩いてきたときは、その入口に立っている（R で戻るのは本来のスタート地点のまま）
   const ARRIVED = params.get('from');
@@ -392,7 +392,7 @@ async function init() {
   if (MAP === 'meadow') { rig.dist = 0.48; rig.pitch = 0.3; } // 草の上から見る
   if (ARRIVED && (MAP === 'pond' || ARRIVED === 'busstop')) rig.yaw = Math.PI;
   if (ARRIVED && MAP === 'busstop') rig.yaw = Math.PI / 2;
-  if (MAP === 'city') { rig.yaw = Math.PI / 2 - 0.35; rig.pitch = 0.22; } // 西を向いた背中から：左に走り去るバス、右に居酒屋 // 西（バス停）を向いた背中から // 池へ下りてきた：南（池）を向いた背中から
+  if (MAP === 'city') { rig.yaw = Math.PI / 2 - 0.15; rig.pitch = 0.28; } // 西を向いた背中から：左に走り去るバス、右に居酒屋 // 西（バス停）を向いた背中から // 池へ下りてきた：南（池）を向いた背中から
   rig.snap(frog.pos);
 
   // 接地影（小さなカエルを地面になじませる）

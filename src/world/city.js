@@ -150,7 +150,8 @@ function createPuddles(scene, low) {
         // 乾きかけたところは映り込みが弱い。通りの遠くへ行くほど薄く
         float wetAmt = (0.25 + 0.3 * smoothstep(0.3, 0.8, vn(vW.xz * 0.7))) * (1.0 - smoothstep(18.0, 28.0, abs(vW.x)));
         vec3 col = mix(wet * 0.55, sharp * 0.82 + vec3(0.004, 0.005, 0.008), puddle);
-        float a = max(puddle, wetAmt);
+        // 水たまりも真っ黒な穴にならないよう、底の路面が少し透ける
+        float a = max(puddle * 0.82, wetAmt);
         if (a < 0.01) discard;
         gl_FragColor = vec4(col, a);
       }`,

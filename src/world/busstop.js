@@ -310,7 +310,7 @@ function busDestTexture() {
   });
 }
 
-function createBusModel() {
+function createBusModel({ night = false } = {}) {
   const g = new THREE.Group();
   const { L, W, H, clear } = BUS;
   const cream = new THREE.MeshStandardMaterial({ color: 0xb9b2a0, roughness: 0.4, metalness: 0.1, envMapIntensity: 0.5 });
@@ -334,7 +334,7 @@ function createBusModel() {
     c.fillStyle = 'rgba(255,255,255,0.08)'; c.beginPath(); c.moveTo(w * 0.1, 0); c.lineTo(w * 0.35, 0); c.lineTo(w * 0.05, h); c.lineTo(0, h); c.fill(); // 映り込みの筋
   });
   const sideTex = winTex(false), frontTex = winTex(true);
-  const glass = new THREE.MeshPhysicalMaterial({ map: sideTex, emissiveMap: sideTex, emissive: 0xffd8a8, emissiveIntensity: 0.25, roughness: 0.08, metalness: 0, envMapIntensity: 1.2, clearcoat: 1 });
+  const glass = new THREE.MeshPhysicalMaterial({ map: sideTex, emissiveMap: sideTex, emissive: 0xffd8a8, emissiveIntensity: night ? 1.1 : 0.25, roughness: 0.08, metalness: 0, envMapIntensity: 1.2, clearcoat: 1 });
   const frontGlass = glass.clone(); frontGlass.map = frontTex; frontGlass.emissiveMap = frontTex;
   const bodyH = H - clear;
   // 車体（角を少し丸めた箱の代わりに、少し小さい箱を重ねて角を落とす）
@@ -418,9 +418,9 @@ function createBusModel() {
 
 // z：車線の位置、stopX：停まる位置、t0：時間割のどこから始めるか、once：一度走り去ったらもう来ない
 export class Bus {
-  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false } = {}) {
+  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false, night = false } = {}) {
     this.z = z; this.stopX = stopX; this.once = once;
-    const { group, door, wheels, colMeshes } = createBusModel();
+    const { group, door, wheels, colMeshes } = createBusModel({ night }); // 夜は車内灯の明るい窓
     this.group = group; this.door = door; this.wheels = wheels;
     scene.add(group);
     this.part = world.add(new MovingPart(colMeshes));
