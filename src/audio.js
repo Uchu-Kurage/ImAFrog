@@ -136,6 +136,54 @@ export class Sfx {
     src.start(t, Math.random() * 0.5); src.stop(t + 0.12);
   }
 
+  // ヒグラシ：カナカナカナ…と、尻すぼみに下がっていく夕方の鳴き声（森の方から）
+  higurashi(pan = 0, level = 1) {
+    if (!this.ok) return;
+    const c = this.ctx, t0 = c.currentTime;
+    const p = c.createStereoPanner ? c.createStereoPanner() : null;
+    const out = c.createGain(); out.gain.value = 0.06 * level;
+    if (p) { p.pan.value = pan; out.connect(p).connect(this.master); } else out.connect(this.master);
+    const n = 16 + Math.floor(Math.random() * 10), f0 = 4300 + Math.random() * 400;
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i * 0.105;
+      const k = 1 - i / n;
+      const osc = c.createOscillator(); osc.type = 'sine';
+      osc.frequency.setValueAtTime(f0 * (1 - i * 0.004), t);
+      osc.frequency.exponentialRampToValueAtTime(f0 * (0.9 - i * 0.004), t + 0.08);
+      // ジジッとしたざらつき（速い振幅のゆれ）
+      const am = c.createGain(); am.gain.value = 0.5;
+      const lfo = c.createOscillator(); lfo.frequency.value = 180; const lg = c.createGain(); lg.gain.value = 0.5;
+      lfo.connect(lg).connect(am.gain);
+      const env = c.createGain();
+      this.env(env, t, 0.012, Math.max(0.05, Math.pow(k, 0.7)), 0.07);
+      osc.connect(am).connect(env).connect(out);
+      osc.start(t); lfo.start(t); osc.stop(t + 0.1); lfo.stop(t + 0.1);
+    }
+  }
+
+  // 夜の街のざわめき：遠くの車の低いうなりと、居酒屋の中の話し声（近いほど聞こえる）
+  cityAmbience(chatter) {
+    if (!this.ok) return;
+    const c = this.ctx, t = c.currentTime;
+    if (!this.city) {
+      const hum = c.createBufferSource(); hum.buffer = this.noise; hum.loop = true;
+      const hl = c.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 220;
+      const hg = c.createGain(); hg.gain.value = 0.09;
+      hum.connect(hl).connect(hg).connect(this.master); hum.start();
+      const voice = c.createBufferSource(); voice.buffer = this.noise; voice.loop = true;
+      const vb = c.createBiquadFilter(); vb.type = 'bandpass'; vb.frequency.value = 900; vb.Q.value = 1.4;
+      const vm = c.createGain(); vm.gain.value = 0;
+      const vg = c.createGain(); vg.gain.value = 0;
+      voice.connect(vb).connect(vm).connect(vg).connect(this.master); voice.start();
+      this.city = { vb, vm, vg };
+    }
+    const k = this.city;
+    // 話し声らしく、音量と高さがゆらゆら変わる
+    k.vm.gain.setTargetAtTime(0.4 + 0.6 * Math.random(), t, 0.08);
+    k.vb.frequency.setTargetAtTime(650 + Math.random() * 700, t, 0.1);
+    k.vg.gain.setTargetAtTime(0.1 * chatter, t, 0.3);
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

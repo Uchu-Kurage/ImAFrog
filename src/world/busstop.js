@@ -5,6 +5,7 @@ import { mulberry32 } from '../noise.js';
 import { tileNoise } from '../textures.js';
 import { heightAt, CURB_Z, SIDEWALK_Y, BUS_PATH_Z, stampGrass } from './terrain.js';
 import { MovingPart } from '../collision.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const ROAD_Y = 0.0;          // 車道の面
 const ROAD_FAR = -8.3;       // 車道の向こう側の端
@@ -337,15 +338,16 @@ function createBusModel() {
   const frontGlass = glass.clone(); frontGlass.map = frontTex; frontGlass.emissiveMap = frontTex;
   const bodyH = H - clear;
   // 車体（角を少し丸めた箱の代わりに、少し小さい箱を重ねて角を落とす）
-  const body = new THREE.Mesh(mergeGeometries([
-    box(L, bodyH - 0.12, W, 0, clear + (bodyH - 0.12) / 2, 0),
-    box(L - 0.12, 0.12, W - 0.12, 0, H - 0.06, 0),
-  ]), cream);
-  // 帯（窓の下と裾）
-  const stripes = new THREE.Mesh(mergeGeometries([
-    box(L + 0.004, 0.16, W + 0.004, 0, 1.3, 0),
-    box(L + 0.004, 0.32, W + 0.004, 0, clear + 0.16, 0),
-  ]), green);
+  // 車体：角の丸い箱。緑の帯（窓の下と裾）は高さで塗り分けて、丸い角にもそのまま回り込ませる
+  const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.16).translate(0, clear + bodyH / 2, 0), cream);
+  cream.onBeforeCompile = (sh) => {
+    sh.uniforms.uStripe = { value: green.color };
+    sh.vertexShader = 'varying float vBusY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBusY = position.y;');
+    sh.fragmentShader = 'uniform vec3 uStripe; varying float vBusY;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float band = step(1.22, vBusY) * step(vBusY, 1.38) + step(vBusY, ${(clear + 0.32).toFixed(2)});
+      diffuseColor.rgb = mix(diffuseColor.rgb, uStripe, clamp(band, 0.0, 1.0));`);
+  };
+  cream.customProgramCacheKey = () => 'bus-body';
   // 窓：両側面の帯状の窓、前の大きな窓、うしろの窓
   const win = [];
   for (const sz of [-1, 1]) {
@@ -358,7 +360,7 @@ function createBusModel() {
   win.push(new THREE.PlaneGeometry(W - 0.5, 0.8).rotateY(Math.PI / 2).translate(L / 2 + 0.003, 2.1, 0));
   const windows = new THREE.Group();
   windows.add(new THREE.Mesh(mergeGeometries(win), glass));
-  windows.add(new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, 1.45).rotateY(-Math.PI / 2).translate(-L / 2 - 0.003, 1.95, 0), frontGlass)); // 前（-X）
+  windows.add(new THREE.Mesh(new THREE.PlaneGeometry(W - 0.4, 1.45).rotateY(-Math.PI / 2).translate(-L / 2 - 0.003, 1.95, 0), frontGlass)); // 前（-X）
   // 中ドア（ガラス入りの2枚戸）。開くときは外へ少し出て横へすべる
   const door = new THREE.Group();
   const doorLeaf = (x) => {
@@ -403,7 +405,7 @@ function createBusModel() {
   }
   // タイヤの上のへこみ（黒い影）
   const arches = new THREE.Mesh(mergeGeometries([-L / 2 + 2.0, L / 2 - 2.1].flatMap((x) => [-1, 1].map((sz) => box(1.12, 0.5, 0.02, x, 0.62, sz * (W / 2 + 0.002))))), dark);
-  g.add(body, stripes, windows, door, dest, parts, lamps, tails, arches, ...wheels);
+  g.add(body, windows, door, dest, parts, lamps, tails, arches, ...wheels);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   windows.traverse((o) => { o.castShadow = false; });
   // 当たり判定用（バスのローカル座標）：車体の箱とタイヤ
@@ -416,7 +418,7 @@ function createBusModel() {
 
 // z：車線の位置、stopX：停まる位置、t0：時間割のどこから始めるか、once：一度走り去ったらもう来ない
 export class Bus {
-  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 24 - 10, once = false } = {}) {
+  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false } = {}) {
     this.z = z; this.stopX = stopX; this.once = once;
     const { group, door, wheels, colMeshes } = createBusModel();
     this.group = group; this.door = door; this.wheels = wheels;
@@ -424,7 +426,8 @@ export class Bus {
     this.part = world.add(new MovingPart(colMeshes));
     this.sfx = sfx;
     // 時間割（秒）：待ち → 近づいて停まる → ドアを開けて待つ → 走り去る
-    this.T = { gone: 24, arrive: 8, dwell: 13, depart: 9 };
+    this.T = { gone: 16, arrive: 8, dwell: 13, depart: 9 };
+    this.kneel = 0; // 停まっている間は車体を低くする（ニーリング）：縁石から歩いて貼りつける
     this.t = t0; // バス停では、最初のバスは始めて10秒ほどで来る
     this.x = 999;
     this.speed = 0;
@@ -437,9 +440,10 @@ export class Bus {
 
   place(x) {
     this.x = x;
-    this.group.position.set(x, ROAD_Y, this.z);
+    const y = ROAD_Y - 0.08 * this.kneel;
+    this.group.position.set(x, y, this.z);
     this.group.updateMatrixWorld(true);
-    this.part.setMatrix(this._m.makeTranslation(x, ROAD_Y, this.z));
+    this.part.setMatrix(this._m.makeTranslation(x, y, this.z));
   }
 
   update(dt) {
@@ -460,6 +464,7 @@ export class Bus {
       this.onEvent?.(phase);
     }
     const prevX = this.x;
+    this.kneel += ((phase === 'dwell' && this.dwellT > 0.4 && this.dwellT < T.dwell - 1.0 ? 1 : 0) - this.kneel) * Math.min(1, dt * 2.5);
     this.place(x);
     this.speed = phase === 'gone' ? 0 : (prevX - x) / Math.max(dt, 1e-4);
     // タイヤを回す

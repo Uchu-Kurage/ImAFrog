@@ -230,7 +230,7 @@ async function init() {
   let startLeaf = null;
   let gimLayout = null, gimRock = null, slide = null, tunnel = null, scannedRocks = null;
   let pondCenter = null;
-  let busStop = null, bus = null, city = null, cityPeople = false, puddleT = 0;
+  let busStop = null, bus = null, city = null, cityPeople = false, puddleT = 0, higuT = 2;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
@@ -350,7 +350,7 @@ async function init() {
   if (npc) npc.sfx = sfx;
   if (busStop) bus = busStop.makeBus(collider, sfx);
   // 夜の街：乗ってきたバスが停まっていて、しばらくすると走り去る（もう来ない）
-  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 24 + 8 + 13 - 6, once: true });
+  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 16 + 8 + 13 - 6, once: true });
   const narration = new Narration();
   const bubble = new Bubble(camera);
   const story = { metNpc: false, leaving1: !!params.get('from'), leaving2: false }; // 帰ってきたときは見送りの声はもうない
@@ -586,7 +586,14 @@ async function init() {
       if (intro) updateIntro(dt);
       else rig.input(input.mouseDX, input.mouseDY, input.wheel);
       if (bus) bus.update(dt); // バスを先に動かし、貼りついたカエルを運ぶ
+      // 夕方のバス停：森の方からときどきヒグラシ
+      if (DUSK) {
+        higuT -= dt;
+        if (higuT <= 0) { sfx.higurashi((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 0.4); higuT = 6 + Math.random() * 10; }
+      }
       if (city) {
+        // 居酒屋の戸に近いほど、中の話し声が聞こえる
+        sfx.cityAmbience(Math.max(0, 1 - Math.hypot(frog.pos.x - 0.4, frog.pos.z - 3) / 4));
         // バスが走り去ったら、人が通りを行き交いはじめる
         if (!cityPeople && (!bus || bus.gone || bus.x < -12)) { city.startPeople(sfx); cityPeople = true; }
         city.update(dt, frog.pos);

@@ -163,7 +163,7 @@ const scenarios = {
     await vista(page, 'v-bus-forest', [0.5, 0.35, -0.2], [-0.5, 1.0, 4]);
     await vista(page, 'v-bus-frogeye', [0.2, 0.2, 0.1], [-2, 0.5, -0.6]);
     await vista(page, 'v-bus-road', [3.5, 0.3, 0.5], [-6, 0.4, -2.5]);
-    await page.evaluate(() => { window.__game.bus.t = 24 + 7.6; });
+    await page.evaluate(() => { const b = window.__game.bus; b.t = b.T.gone + b.T.arrive - 0.4; });
     await page.waitForTimeout(1500);
     await vista(page, 'v-bus-bus', [2.6, 0.6, 1.6], [-1, 1.4, -2]);
     await vista(page, 'v-bus-bus-low', [0.9, 0.22, -0.6], [-1.5, 0.7, -1.1]);
@@ -191,6 +191,24 @@ const scenarios = {
       return { reached: g.npc.distanceTo(F.pos) < 0.34, maxY: +maxY.toFixed(2), sec: +((performance.now() - t0) / 1000).toFixed(1), hint, narration: document.getElementById('narration').textContent };
     }, npcPos);
     await shot(page, 'busstop-vm');
+    // 停まって車体を低くしたバスへ、縁石から歩いて貼りつけるか
+    const walkOn = await page.evaluate(async () => {
+      const g = window.__game, F = g.frog, bus = g.bus;
+      bus.t = bus.T.gone + bus.T.arrive + 2.5;
+      await new Promise((r) => setTimeout(r, 1500));
+      F.respawn(0.2, -0.82, { x: 0, y: 0, z: -1 }, 0.2);
+      g.rig.yaw = 0; g.rig.pitch = 0.25;
+      await new Promise((r) => setTimeout(r, 600));
+      F.input.keys.add('KeyW');
+      let on = false;
+      for (let i = 0; i < 40 && !on; i++) { await new Promise((r) => setTimeout(r, 100)); on = F.platform === bus.part; }
+      F.input.keys.delete('KeyW');
+      const out = { on, kneel: +bus.kneel.toFixed(2) };
+      F.respawn(0.2, 0.3, { x: 0, y: 0, z: -1 }, 0.2);
+      bus.t = 0;
+      await new Promise((r) => setTimeout(r, 500));
+      return out;
+    });
     // バスを停留所に呼び、縁石から跳びつく
     const ride = await page.evaluate(async () => {
       const g = window.__game, F = g.frog, bus = g.bus;
@@ -215,7 +233,7 @@ const scenarios = {
     await shot(page, 'busstop-ride');
     await page.waitForTimeout(5000);
     ride.toCity = page.url().includes('map=city');
-    return { climb, ride };
+    return { climb, walkOn, ride };
   },
   // 夜の街：バスを降りて、バスが走り去り、人が歩きだす。水たまりを歩くと波紋。居酒屋の壁とネオン看板を登る
   async city(page) {

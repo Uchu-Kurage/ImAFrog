@@ -318,7 +318,7 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
   } else if (shop.kind === 'yakitori' || shop.kind === 'snack' || shop.kind === 'bar') {
     const col = shop.kind === 'yakitori' ? '#e8dcc0' : shop.kind === 'snack' ? '#5a1a3a' : '#141414';
     const ink = shop.kind === 'yakitori' ? '#2a1a0a' : '#f0e0e8';
-    const label = shop.kind === 'yakitori' ? 'やきとり' : shop.kind === 'snack' ? 'よこう' : 'BAR';
+    const label = shop.kind === 'yakitori' ? 'やきとり' : shop.kind === 'snack' ? '夜光' : 'BAR';
     const nt = canvasTex(256, 128, (g, W, H) => { g.fillStyle = col; g.fillRect(0, 0, W, H); g.fillStyle = ink; g.font = 'bold 44px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, W / 2, H * 0.42); g.fillStyle = 'rgba(0,0,0,0.3)'; for (let x = W / 3; x < W; x += W / 3) g.fillRect(x - 2, 0, 4, H); });
     const nw = Math.min(1.4, w * 0.45);
     const nm = new THREE.Mesh(new THREE.PlaneGeometry(nw, 0.55, 1, 4).translate(0, -0.275, 0), new THREE.MeshStandardMaterial({ map: nt, side: THREE.DoubleSide, roughness: 0.9 }));
@@ -566,20 +566,24 @@ function createSkyline(scene, rnd) {
 }
 
 // --- 行き交う人影：黒いシルエットが歩いて通り過ぎる ---
-function personGeometry() {
-  const body = new THREE.CapsuleGeometry(0.17, 0.55, 4, 10).scale(1, 1, 0.65).translate(0, 1.2, 0);
-  const head = new THREE.SphereGeometry(0.11, 12, 10).translate(0, 1.66, 0);
-  return mergeGeometries([body, head]);
+// 人の形：肩幅のある上着、首と頭、ひざで曲がる脚、ひじで曲がる腕（どれも黒いシルエット）
+function limb(r, len, mat) {
+  return new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 3, 8).translate(0, -(len / 2 + r * 0.6), 0), mat);
 }
 
 class People {
   constructor(scene, rnd, sfx) {
     this.sfx = sfx;
     this.list = [];
-    const mat = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.7 });
-    const bodyGeo = personGeometry();
-    const legGeo = new THREE.CapsuleGeometry(0.07, 0.72, 3, 8).translate(0, -0.43, 0);
-    const armGeo = new THREE.CapsuleGeometry(0.05, 0.55, 3, 8).translate(0, -0.32, 0);
+    const mats = [0x0b0b0e, 0x121014, 0x0e1012, 0x15110e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 }));
+    const torsoGeo = mergeGeometries([
+      new THREE.CylinderGeometry(0.19, 0.165, 0.62, 12).scale(1, 1, 0.62).translate(0, 1.2, 0), // 上着
+      new THREE.CapsuleGeometry(0.075, 0.3, 3, 8).rotateZ(Math.PI / 2).scale(1, 1, 0.75).translate(0, 1.47, 0), // 肩
+      new THREE.CylinderGeometry(0.16, 0.15, 0.16, 12).scale(1, 1, 0.7).translate(0, 0.9, 0), // 腰
+      new THREE.CylinderGeometry(0.048, 0.055, 0.1, 8).translate(0, 1.57, 0), // 首
+      new THREE.SphereGeometry(0.105, 14, 10).scale(0.92, 1.1, 1).translate(0, 1.68, 0.01), // 頭
+    ]);
+    const capGeo = mergeGeometries([new THREE.SphereGeometry(0.11, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.71, 0.01), new THREE.CylinderGeometry(0.11, 0.11, 0.012, 12).scale(1, 1, 1.3).translate(0, 1.71, 0.06)]);
     const umbGeo = mergeGeometries([
       new THREE.CylinderGeometry(0.012, 0.012, 0.9, 6).translate(0, -0.45, 0),
       new THREE.ConeGeometry(0.05, 0.6, 8).translate(0, -0.6, 0),
@@ -587,15 +591,37 @@ class People {
     // 歩く筋：歩道（両側）と、車の来ない間の車道
     const lanes = [-2.0, -1.8, 1.85, 2.05, -0.7, 0.8]; // 立て看板（歩道の外寄り）を避ける
     for (let i = 0; i < 9; i++) {
+      const mat = mats[i % mats.length];
       const g = new THREE.Group();
       const s = 0.9 + rnd() * 0.15;
-      const torso = new THREE.Mesh(bodyGeo, mat);
-      const legs = [-1, 1].map((k) => { const l = new THREE.Mesh(legGeo, mat); l.position.set(k * 0.09, 0.86, 0); return l; });
-      const arms = [-1, 1].map((k) => { const a = new THREE.Mesh(armGeo, mat); a.position.set(k * 0.22, 1.48, 0); return a; });
-      g.add(torso, ...legs, ...arms);
+      g.add(new THREE.Mesh(torsoGeo, mat));
+      if (rnd() < 0.3) g.add(new THREE.Mesh(capGeo, mat));
+      // 脚：もも（腰から）→ すね（ひざから）→ 靴
+      const legs = [-1, 1].map((k) => {
+        const hip = new THREE.Group(); hip.position.set(k * 0.09, 0.9, 0);
+        hip.add(limb(0.072, 0.32, mat));
+        const knee = new THREE.Group(); knee.position.y = -0.44;
+        knee.add(limb(0.058, 0.34, mat));
+        const foot = new THREE.Mesh(box(0.09, 0.06, 0.24, 0, -0.47, 0.05), mat);
+        knee.add(foot);
+        hip.add(knee);
+        g.add(hip);
+        return { hip, knee };
+      });
+      // 腕：上腕（肩から）→ 前腕（ひじから）
+      const arms = [-1, 1].map((k) => {
+        const sh = new THREE.Group(); sh.position.set(k * 0.24, 1.46, 0);
+        sh.add(limb(0.05, 0.22, mat));
+        const el = new THREE.Group(); el.position.y = -0.31;
+        el.add(limb(0.044, 0.2, mat));
+        el.add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6).translate(0, -0.3, 0), mat));
+        sh.add(el);
+        g.add(sh);
+        return { sh, el };
+      });
       // 閉じた傘や鞄を持つ人も
-      if (rnd() < 0.4) { const u = new THREE.Mesh(umbGeo, mat); u.position.set(0, -0.55, 0.02); arms[1].add(u); }
-      else if (rnd() < 0.5) { const bag = new THREE.Mesh(box(0.3, 0.24, 0.1, 0, -0.62, 0), mat); arms[0].add(bag); }
+      if (rnd() < 0.4) { const u = new THREE.Mesh(umbGeo, mat); u.position.set(0, -0.3, 0.02); arms[1].el.add(u); }
+      else if (rnd() < 0.5) { const bag = new THREE.Mesh(box(0.3, 0.24, 0.1, 0, -0.42, 0), mat); arms[0].el.add(bag); }
       g.scale.setScalar(s);
       g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       scene.add(g);
@@ -617,9 +643,18 @@ class People {
         if (Math.random() < dt * 0.02 && Math.abs(p.x) < 8) p.wait = 1.5 + Math.random() * 3;
         p.ph += dt * p.v * 5.2;
       }
-      const sw = p.wait > 0 ? 0 : Math.sin(p.ph);
-      p.legs[0].rotation.x = sw * 0.5; p.legs[1].rotation.x = -sw * 0.5;
-      p.arms[0].rotation.x = -sw * 0.4; p.arms[1].rotation.x = sw * 0.4;
+      // 歩き方：脚を前後に振り、前へ出す脚はひざを曲げる。腕は脚と逆に振り、ひじは軽く曲げる
+      const walking = p.wait > 0 ? 0 : 1;
+      p.legs.forEach((l, k) => {
+        const ph = p.ph + k * Math.PI;
+        l.hip.rotation.x = -Math.sin(ph) * 0.42 * walking;
+        l.knee.rotation.x = (0.08 + 0.75 * Math.max(0, Math.cos(ph))) * walking;
+      });
+      p.arms.forEach((a, k) => {
+        const ph = p.ph + (1 - k) * Math.PI;
+        a.sh.rotation.x = -Math.sin(ph) * 0.35 * walking;
+        a.el.rotation.x = -0.25 - 0.15 * Math.max(0, -Math.sin(ph)) * walking;
+      });
       p.g.position.set(p.x, p.y + Math.abs(Math.cos(p.ph)) * 0.03, p.z);
       p.g.rotation.y = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       // 足音：足が地面につくたび、近いほど大きく
@@ -654,6 +689,7 @@ export function createCity(scene, colliders, { low = false } = {}) {
     // 虫（蛾）の集まる灯り
     lights: [new THREE.Vector3(IZAKAYA.x0 + 0.35, 2.45, CITY.front - 0.32), new THREE.Vector3(IZAKAYA.x1 - 0.35, 2.45, CITY.front - 0.32), new THREE.Vector3(-0.7, 1.4, -(CITY.front - 1.0))],
     startPeople: (sfx) => { people = new People(scene, rnd, sfx); },
+    get people() { return people; },
     update(dt, frog) {
       t += dt;
       puddles.material.uniforms.uTime.value = t;
