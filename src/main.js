@@ -57,7 +57,7 @@ async function init() {
   if (DUSK) SUN_DIR.set(-0.8, 0.12, -0.58).normalize(); // バス停は夕方：西の低い太陽
   if (NIGHT) SUN_DIR.set(0.35, 0.72, 0.6).normalize(); // 夜の街：通りの上の月
   patchFog(SUN_DIR, MAP === 'meadow' ? { gildColor: [0.95, 0.97, 1.0], gildAmt: 0.3, addColor: [0.9, 0.95, 1.0], addAmt: 0.4 }
-    : DUSK ? { gildColor: [1.0, 0.6, 0.34], gildAmt: 0.75, addColor: [1.0, 0.72, 0.42], addAmt: 1.2 }
+    : DUSK ? { gildColor: [0.95, 0.55, 0.32], gildAmt: 0.15, addColor: [1.0, 0.68, 0.4], addAmt: 0.5 } // 遠くの丘が白い土手のように浮かないよう控えめに
     : NIGHT ? { gildColor: [0.4, 0.42, 0.55], gildAmt: 0.2, addColor: [0.5, 0.55, 0.7], addAmt: 0.15 } : undefined);
   // --- レンダラー ---
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -176,7 +176,7 @@ async function init() {
     sun.intensity = 3.4; sun.color.set(0xff9c58);
     scene.environmentIntensity = 0.12; hemi.intensity = 1.6; hemi.color.set(0x8c98c8); hemi.groundColor.set(0x5e4632);
     renderer.toneMappingExposure = 0.95;
-    scene.fog = new THREE.FogExp2(0xc8987a, 0.008);
+    scene.fog = new THREE.FogExp2(0x8a6c70, 0.0045); // 逆光の山は暗いシルエットに、うっすら紫がかった霞み
   }
   if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、ひと気のないバス停。ときどき、バスが来る。';
   // 夜の街：月明かりはごく弱く、光はネオンと店の灯りが主役。空からの環境光はほぼ消す

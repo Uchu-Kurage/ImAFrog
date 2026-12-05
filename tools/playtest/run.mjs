@@ -160,6 +160,14 @@ const scenarios = {
   // バス停：自動販売機をよじ登ってレバーの上のアマガエルに会い、停まったバスに跳びついて乗っていく
   async busstop(page) {
     await vista(page, 'v-bus-overview', [1.6, 1.3, -2.2], [-1.2, 0.6, 0.6]);
+    await vista(page, 'v-bus-forest', [0.5, 0.35, -0.2], [-0.5, 1.0, 4]);
+    await vista(page, 'v-bus-frogeye', [0.2, 0.2, 0.1], [-2, 0.5, -0.6]);
+    await vista(page, 'v-bus-road', [3.5, 0.3, 0.5], [-6, 0.4, -2.5]);
+    await page.evaluate(() => { window.__game.bus.t = 24 + 7.6; });
+    await page.waitForTimeout(1500);
+    await vista(page, 'v-bus-bus', [2.6, 0.6, 1.6], [-1, 1.4, -2]);
+    await vista(page, 'v-bus-bus-low', [0.9, 0.22, -0.6], [-1.5, 0.7, -1.1]);
+    await page.evaluate(() => { window.__game.bus.t = 0; });
     const npcPos = await page.evaluate(() => { const n = window.__game.npc.pos; return [n.x, n.y, n.z]; });
     await vista(page, 'v-bus-vmfrog', [npcPos[0] + 0.12, npcPos[1] + 0.06, npcPos[2] - 0.18], [npcPos[0], npcPos[1], npcPos[2]]);
     // 自販機の前まで歩き、前面をよじ登る
@@ -212,6 +220,12 @@ const scenarios = {
   // 夜の街：バスを降りて、バスが走り去り、人が歩きだす。水たまりを歩くと波紋。居酒屋の壁とネオン看板を登る
   async city(page) {
     await shot(page, 'city-arrive');
+    await page.waitForTimeout(9000); // バスが去り、人が歩きだすまで
+    await vista(page, 'v-city-street', [-4.5, 0.25, -0.2], [4, 1.6, 0.6]);
+    await vista(page, 'v-city-izakaya', [0.4, 0.3, 0.4], [0.4, 1.6, 3]);
+    await vista(page, 'v-city-puddle', [-1.6, 0.06, 0.2], [0.6, 0.9, -0.6]);
+    await vista(page, 'v-city-frog', [-0.3, 0.08, -0.2], [-0.6, 0.05, -0.4]);
+    await vista(page, 'v-city-high', [6, 3.2, -2.2], [-2, 1.2, 0.8]);
     const r = await page.evaluate(async () => {
       const g = window.__game, F = g.frog, out = {};
       for (let i = 0; i < 120 && !g.bus.gone; i++) await new Promise((r) => setTimeout(r, 100));
@@ -390,6 +404,16 @@ if (!ONLY || ONLY.includes('exit')) await runSet('pc', '', ['exit']);
 if (!ONLY || ONLY.includes('meadow')) await runSet('meadow', '?map=meadow', ['meadow']);
 if (!ONLY || ONLY.includes('busstop')) await runSet('busstop', '?map=busstop', ['busstop']);
 if (!ONLY || ONLY.includes('city')) await runSet('city', '?map=city&from=bus', ['city']);
+// スマホでバス停・夜の街の重さ
+for (const [m, q] of [['mobile-busstop', '?map=busstop'], ['mobile-city', '?map=city']]) {
+  if (ONLY && !ONLY.includes(m)) continue;
+  const { page, errors, loadSec } = await openGame(q, { ...devices['iPhone 13 landscape'] });
+  const fps = await page.evaluate(() => new Promise((r) => setTimeout(() => r(window.__fps()), 3000)));
+  await shot(page, m);
+  report.scenarios.push({ set: m, name: 'start', loadSec, fps, errors });
+  console.log(`[${m}] start`, JSON.stringify({ loadSec, fps, errors: errors.length }));
+  await page.context().close();
+}
 if (!ONLY || ONLY.includes('mobile')) {
   const { page, errors, loadSec } = await openGame('', { ...devices['iPhone 13 landscape'] });
   const fps = await page.evaluate(() => new Promise((r) => setTimeout(() => r(window.__fps()), 3000)));

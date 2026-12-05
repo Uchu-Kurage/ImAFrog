@@ -316,7 +316,25 @@ function createBusModel() {
   const green = new THREE.MeshStandardMaterial({ color: 0x24603f, roughness: 0.45, metalness: 0.1, envMapIntensity: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.6 });
   // 窓：夕方なので車内灯がともり、暖かい光が透けて見える
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x1b2328, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.6, clearcoat: 1, emissive: 0xffc890, emissiveIntensity: 0.07 });
+  // 窓：黒いゴムの縁、ガラス越しの座席の背もたれと吊り革、天井の灯り。上の方は空が映る
+  const winTex = (front) => canvasTex(256, 256, (c, w, h) => {
+    const sky = c.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#5a6478'); sky.addColorStop(0.35, '#2a2f3a'); sky.addColorStop(1, '#151820');
+    c.fillStyle = sky; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(255,214,150,0.55)'; c.fillRect(0, 18, w, 10); // 天井の灯り
+    c.fillStyle = 'rgba(10,10,12,0.85)';
+    if (front) { c.beginPath(); c.arc(w * 0.3, h * 0.92, 46, Math.PI, 0); c.fill(); c.fillRect(w * 0.55, h * 0.7, 60, 80); } // ハンドルと運転席
+    else {
+      for (let k = 0; k < 2; k++) { const x = 30 + k * 120; c.fillRect(x, h * 0.62, 80, h * 0.4); c.beginPath(); c.arc(x + 40, h * 0.62, 40, Math.PI, 0); c.fill(); } // 座席
+      c.strokeStyle = 'rgba(10,10,12,0.8)'; c.lineWidth = 3;
+      for (let x = 40; x < w; x += 70) { c.beginPath(); c.moveTo(x, 28); c.lineTo(x, 70); c.stroke(); c.beginPath(); c.arc(x, 78, 8, 0, 7); c.stroke(); } // 吊り革
+    }
+    c.strokeStyle = '#0c0c0e'; c.lineWidth = 16; c.strokeRect(0, 0, w, h); // ゴムの縁
+    c.fillStyle = 'rgba(255,255,255,0.08)'; c.beginPath(); c.moveTo(w * 0.1, 0); c.lineTo(w * 0.35, 0); c.lineTo(w * 0.05, h); c.lineTo(0, h); c.fill(); // 映り込みの筋
+  });
+  const sideTex = winTex(false), frontTex = winTex(true);
+  const glass = new THREE.MeshPhysicalMaterial({ map: sideTex, emissiveMap: sideTex, emissive: 0xffd8a8, emissiveIntensity: 0.25, roughness: 0.08, metalness: 0, envMapIntensity: 1.2, clearcoat: 1 });
+  const frontGlass = glass.clone(); frontGlass.map = frontTex; frontGlass.emissiveMap = frontTex;
   const bodyH = H - clear;
   // 車体（角を少し丸めた箱の代わりに、少し小さい箱を重ねて角を落とす）
   const body = new THREE.Mesh(mergeGeometries([
@@ -337,9 +355,10 @@ function createBusModel() {
       win.push(new THREE.PlaneGeometry(1.06, 0.95).rotateY(sz > 0 ? 0 : Math.PI).translate(x, 1.95, sz * (W / 2 + 0.003)));
     }
   }
-  win.push(new THREE.PlaneGeometry(W - 0.2, 1.45).rotateY(-Math.PI / 2).translate(-L / 2 - 0.003, 1.95, 0)); // 前（-X）
   win.push(new THREE.PlaneGeometry(W - 0.5, 0.8).rotateY(Math.PI / 2).translate(L / 2 + 0.003, 2.1, 0));
-  const windows = new THREE.Mesh(mergeGeometries(win), glass);
+  const windows = new THREE.Group();
+  windows.add(new THREE.Mesh(mergeGeometries(win), glass));
+  windows.add(new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, 1.45).rotateY(-Math.PI / 2).translate(-L / 2 - 0.003, 1.95, 0), frontGlass)); // 前（-X）
   // 中ドア（ガラス入りの2枚戸）。開くときは外へ少し出て横へすべる
   const door = new THREE.Group();
   const doorLeaf = (x) => {
@@ -386,7 +405,7 @@ function createBusModel() {
   const arches = new THREE.Mesh(mergeGeometries([-L / 2 + 2.0, L / 2 - 2.1].flatMap((x) => [-1, 1].map((sz) => box(1.12, 0.5, 0.02, x, 0.62, sz * (W / 2 + 0.002))))), dark);
   g.add(body, stripes, windows, door, dest, parts, lamps, tails, arches, ...wheels);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  windows.castShadow = false;
+  windows.traverse((o) => { o.castShadow = false; });
   // 当たり判定用（バスのローカル座標）：車体の箱とタイヤ
   const colMeshes = [
     new THREE.Mesh(box(L, bodyH, W, 0, clear + bodyH / 2, 0)),

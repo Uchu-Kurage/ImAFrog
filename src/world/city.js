@@ -114,42 +114,56 @@ function createPuddles(scene, low) {
   }, { srgb: false });
   const shader = {
     name: 'PuddleShader',
-    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tMask: { value: mask }, uTime: { value: 0 } },
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tMask: { value: mask }, uTime: { value: 0 }, uMaskBox: { value: new THREE.Vector4(X0, Z0, X1 - X0, Z1 - Z0) } },
     vertexShader: `
       uniform mat4 textureMatrix;
-      varying vec4 vUvR; varying vec2 vUvM; varying vec3 vW;
+      varying vec4 vUvR; varying vec3 vW;
       void main() {
         vUvR = textureMatrix * vec4(position, 1.0);
-        vUvM = uv;
         vW = (modelMatrix * vec4(position, 1.0)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform sampler2D tDiffuse, tMask; uniform float uTime;
-      varying vec4 vUvR; varying vec2 vUvM; varying vec3 vW;
+      uniform sampler2D tDiffuse, tMask; uniform float uTime; uniform vec4 uMaskBox;
+      varying vec4 vUvR; varying vec3 vW;
+      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + 1.0), f.x), f.y); }
       void main() {
-        float m = texture2D(tMask, vUvM).r;
-        if (m < 0.04) discard;
-        // 風でかすかに揺れる水面
+        vec2 mu = (vW.xz - uMaskBox.xy) / uMaskBox.zw;
+        float m = (mu.x > 0.0 && mu.x < 1.0) ? texture2D(tMask, vec2(mu.x, 1.0 - mu.y)).r : 0.0;
+        float puddle = smoothstep(0.04, 0.45, m);
+        // 水たまり：風でかすかに揺れる、くっきりした映り込み
         vec2 off = vec2(sin(vW.x * 23.0 + uTime * 1.7) + sin(vW.z * 31.0 - uTime * 1.3), cos(vW.z * 27.0 + uTime * 1.1)) * 0.0025;
         vec4 uv = vUvR; uv.xy += off * uv.w;
-        vec3 refl = texture2DProj(tDiffuse, uv).rgb;
-        // 水の底（濡れた路面）の暗さに、映り込みを重ねる。浅いふちほど薄い
-        float a = smoothstep(0.04, 0.45, m);
-        gl_FragColor = vec4(refl * 0.82 + vec3(0.004, 0.005, 0.008), a);
+        vec3 sharp = texture2DProj(tDiffuse, uv).rgb;
+        // 濡れたアスファルト：ざらつきで縦に流れてにじむ映り込み（ネオンの光の帯）
+        float rough = vn(vW.xz * 6.0);
+        vec3 wet = vec3(0.0);
+        for (int i = 0; i < 5; i++) {
+          vec4 u2 = vUvR;
+          u2.y += (float(i) - 2.0) * 0.018 * u2.w;
+          u2.x += (rough - 0.5) * 0.012 * u2.w;
+          wet += texture2DProj(tDiffuse, u2).rgb;
+        }
+        wet /= 5.0;
+        // 乾きかけたところは映り込みが弱い。通りの遠くへ行くほど薄く
+        float wetAmt = (0.25 + 0.3 * smoothstep(0.3, 0.8, vn(vW.xz * 0.7))) * (1.0 - smoothstep(18.0, 28.0, abs(vW.x)));
+        vec3 col = mix(wet * 0.55, sharp * 0.82 + vec3(0.004, 0.005, 0.008), puddle);
+        float a = max(puddle, wetAmt);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(col, a);
       }`,
   };
-  const geo = new THREE.PlaneGeometry(X1 - X0, Z1 - Z0).rotateX(-Math.PI / 2);
-  // 平面の UV（v）は +Z に向かって減るので、マスクの縦向きに合わせて反転
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+  // 映り込みの面は通り全体（水たまりのマスクは中央だけ）
+  const geo = new THREE.PlaneGeometry(60, Z1 - Z0).rotateX(-Math.PI / 2);
   const r = new Reflector(geo, {
     shader, clipBias: 0.003, multisample: 0,
     textureWidth: Math.round(innerWidth * (low ? 0.35 : 0.6)), textureHeight: Math.round(innerHeight * (low ? 0.35 : 0.6)),
   });
   r.material.transparent = true;
   r.material.depthWrite = false;
-  r.position.set((X0 + X1) / 2, 0.004, (Z0 + Z1) / 2);
+  r.position.set(0, 0.004, (Z0 + Z1) / 2);
   r.renderOrder = 1;
   scene.add(r);
   return r;
@@ -236,6 +250,13 @@ function shopTexture(shop, w, seed) {
     }
     // ガラス戸の向こうの店内の灯り
     g.fillStyle = shop.glow; g.fillRect(0.15 * PPM, top + 0.1 * PPM, W - 0.3 * PPM, H - top - 0.1 * PPM);
+    const shade = g.createLinearGradient(0, top, 0, H);
+    shade.addColorStop(0, 'rgba(255,255,255,0.15)'); shade.addColorStop(0.55, 'rgba(0,0,0,0.05)'); shade.addColorStop(0.7, 'rgba(0,0,0,0.55)'); shade.addColorStop(1, 'rgba(0,0,0,0.7)');
+    g.fillStyle = shade; g.fillRect(0.15 * PPM, top + 0.1 * PPM, W - 0.3 * PPM, H - top - 0.1 * PPM);
+    if (!glow) {
+      // 棚や品物の色（店内の奥行き）
+      for (let k = 0; k < 18; k++) { g.fillStyle = `hsla(${rnd() * 360},45%,${30 + rnd() * 30}%,0.5)`; g.fillRect(0.2 * PPM + rnd() * (W - 0.5 * PPM), top + 0.4 * PPM + rnd() * 0.9 * PPM, 6 + rnd() * 14, 10 + rnd() * 20); }
+    }
     if (!glow) {
       g.fillStyle = 'rgba(40,30,20,0.35)';
       for (let k = 0; k < 4; k++) g.fillRect(0.15 * PPM + k * (W - 0.3 * PPM) / 4, top, 4, H - top); // 戸の桟
@@ -265,6 +286,66 @@ function neonSign(text, col, bg, h) {
   return { map: canvasTex(W, H, (g) => draw(g, false)), emissive: canvasTex(W, H, (g) => draw(g, true)) };
 }
 
+// 店先の奥行き：柱、通りへ張り出した看板の帯、日よけや暖簾、歩道の立て看板
+const awningTex = {};
+function stripeTex(a, b) {
+  const key = a + b;
+  if (!awningTex[key]) awningTex[key] = canvasTex(256, 64, (g, w, h) => { for (let x = 0; x < w; x += 32) { g.fillStyle = (x / 32) % 2 ? a : b; g.fillRect(x, 0, 32, h); } g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, h - 10, w, 10); });
+  return awningTex[key];
+}
+function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.6, metalness: 0.3 });
+  const out = (d) => fz - side * d; // 壁から通りへ d だけ出た位置
+  const rot = side > 0 ? Math.PI : 0;
+  const parts = [];
+  for (const sx of [-1, 1]) parts.push(box(0.14, 2.45, 0.2, cx + sx * (w / 2 - 0.12), 1.225, out(0.1)));
+  // 看板の帯：店のテクスチャの上の部分を、張り出した箱の前面に貼る
+  parts.push(box(w - 0.06, 0.62, 0.26, cx, 2.76, out(0.13)));
+  const frame = new THREE.Mesh(mergeGeometries(parts), dark);
+  frame.castShadow = frame.receiveShadow = true;
+  scene.add(frame); colliders.push(frame);
+  const sg = new THREE.PlaneGeometry(w - 0.12, 0.55).rotateY(rot).translate(cx, 2.76, out(0.265));
+  const uv = sg.attributes.uv;
+  for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - 0.55 / 3 + uv.getY(k) * 0.55 / 3);
+  scene.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: st.map, emissiveMap: st.emissive, emissive: 0xffffff, emissiveIntensity: shop.kind === 'laundry' ? 0.5 : 0.9, roughness: 0.5 })));
+  // 日よけ（ラーメン・カラオケ）、暖簾（やきとり・スナック）
+  if (shop.kind === 'ramen' || shop.kind === 'karaoke' || shop.kind === 'laundry') {
+    const tex = shop.kind === 'ramen' ? stripeTex('#b0261c', '#e8dcc8') : shop.kind === 'karaoke' ? stripeTex('#1a3a6a', '#2a5a9a') : stripeTex('#d8dde2', '#a8b4bf');
+    const aw = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 0.75).rotateX(side > 0 ? -1.0 : 1.0).rotateY(rot).translate(cx, 2.3, out(0.55)),
+      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.8 }));
+    aw.castShadow = true;
+    scene.add(aw);
+  } else if (shop.kind === 'yakitori' || shop.kind === 'snack' || shop.kind === 'bar') {
+    const col = shop.kind === 'yakitori' ? '#e8dcc0' : shop.kind === 'snack' ? '#5a1a3a' : '#141414';
+    const ink = shop.kind === 'yakitori' ? '#2a1a0a' : '#f0e0e8';
+    const label = shop.kind === 'yakitori' ? 'やきとり' : shop.kind === 'snack' ? 'よこう' : 'BAR';
+    const nt = canvasTex(256, 128, (g, W, H) => { g.fillStyle = col; g.fillRect(0, 0, W, H); g.fillStyle = ink; g.font = 'bold 44px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, W / 2, H * 0.42); g.fillStyle = 'rgba(0,0,0,0.3)'; for (let x = W / 3; x < W; x += W / 3) g.fillRect(x - 2, 0, 4, H); });
+    const nw = Math.min(1.4, w * 0.45);
+    const nm = new THREE.Mesh(new THREE.PlaneGeometry(nw, 0.55, 1, 4).translate(0, -0.275, 0), new THREE.MeshStandardMaterial({ map: nt, side: THREE.DoubleSide, roughness: 0.9 }));
+    nm.position.set(cx + (rnd() - 0.5) * (w - nw - 0.4), 2.42, out(0.05));
+    nm.rotation.y = rot;
+    nm.castShadow = true;
+    scene.add(nm);
+  }
+  // 歩道の立て看板（品書き）。灯りがついて、カエルが登れる
+  if (shop.kind !== 'laundry' && rnd() < 0.75) {
+    const mt = canvasTex(128, 256, (g, W, H) => {
+      g.fillStyle = '#f2ead8'; g.fillRect(0, 0, W, H);
+      g.fillStyle = shop.signCol; g.fillRect(0, 0, W, 46);
+      g.fillStyle = '#fff'; g.font = 'bold 24px sans-serif'; g.textAlign = 'center'; g.fillText(shop.sign.slice(0, 4), W / 2, 32);
+      g.fillStyle = '#333'; g.font = '16px sans-serif'; g.textAlign = 'left';
+      ['生ビール 480', 'ハイボール 400', '本日のおすすめ', 'つくね 180', 'ねぎま 150'].forEach((t, i) => g.fillText(t, 10, 80 + i * 34));
+    });
+    const face = new THREE.MeshStandardMaterial({ map: mt, emissiveMap: mt, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.6 });
+    const sideM = new THREE.MeshStandardMaterial({ color: 0x222226, roughness: 0.6 });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.08), [sideM, sideM, sideM, sideM, face, face]);
+    board.position.set(cx + (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.5), WALK_Y + 0.36, out(0.55));
+    board.rotation.y = rot + Math.PI / 2 + (rnd() - 0.5) * 0.4; // 通りの向きに並べる
+    board.castShadow = board.receiveShadow = true;
+    scene.add(board); colliders.push(board);
+  }
+}
+
 function createBuildings(scene, colliders, rnd) {
   const flicker = [];
   const walls = ['#3a3836', '#2f3236', '#45403a', '#38342f', '#2c2c30', '#4a4540'];
@@ -292,6 +373,7 @@ function createBuildings(scene, colliders, rnd) {
       const sm = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 3).rotateY(side > 0 ? Math.PI : 0).translate(cx, 1.5, fz - side * 0.012),
         new THREE.MeshStandardMaterial({ map: st.map, emissiveMap: st.emissive, emissive: 0xffffff, emissiveIntensity: shop.glow ? (shop.kind === 'laundry' ? 0.45 : 0.6) : 0, roughness: 0.4 }));
       scene.add(sm);
+      if (shop.kind !== 'shutter' && Math.abs(cx) < 30) addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd);
       // 縦のネオン看板（ところどころ、通りの近くだけ）
       if (Math.abs(cx) < 30 && rnd() < 0.7) {
         const [txt, col] = NEON[ni++ % NEON.length];
@@ -503,7 +585,7 @@ class People {
       new THREE.ConeGeometry(0.05, 0.6, 8).translate(0, -0.6, 0),
     ]);
     // 歩く筋：歩道（両側）と、車の来ない間の車道
-    const lanes = [-2.3, -1.9, 2.0, 2.35, -0.7, 0.8];
+    const lanes = [-2.0, -1.8, 1.85, 2.05, -0.7, 0.8]; // 立て看板（歩道の外寄り）を避ける
     for (let i = 0; i < 9; i++) {
       const g = new THREE.Group();
       const s = 0.9 + rnd() * 0.15;
