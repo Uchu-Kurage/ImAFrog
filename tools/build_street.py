@@ -1,0 +1,369 @@
+# バス停・夜の街の小物を Blender で作る（バス、赤ちょうちん、自動販売機の外装）
+#   blender -b --python tools/build_street.py -- public/models/street.glb [preview_dir]
+#
+# 寸法は実寸（m）。ゲーム座標（x, y=上, z）で考え、Blender 座標 (x, -z, y) に置く（glTF 書き出しで y が上に戻る）。
+#   bus_body / bus_glass_side / bus_glass_front / bus_dark / bus_lamp / bus_tail / bus_dest_front / bus_dest_side / bus_wheel
+#     バス：長さ 9m（前が -x）、幅 2.3m、高さ 3.05m、乗降口は +z 側。原点は車体の真下の路面
+#     bus_wheel は 1 本だけ（原点が車軸の中心、軸はゲームの z）。ゲーム側で 4 本に複製して回す
+#   lantern_paper / lantern_cap：赤ちょうちん（高さ約0.6m）。原点は中心。紙は円筒の UV（u=周、v=高さ）
+#   vm_shell：自動販売機の外装（幅1.0・高さ1.83・奥行0.7、前面は -z）。原点は底面の中心。前面の絵はゲーム側の板
+import bpy
+import bmesh
+import math
+import os
+import sys
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index('--') + 1:]
+OUT = os.path.abspath(argv[0])
+PREVIEW = os.path.abspath(argv[1]) if len(argv) > 1 else None
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+
+def G(x, y, z):
+    """ゲーム座標 → Blender 座標"""
+    return Vector((x, -z, y))
+
+
+def mat(name, color=(0.8, 0.8, 0.8, 1), rough=0.5, metal=0.0):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = color
+    b.inputs['Roughness'].default_value = rough
+    b.inputs['Metallic'].default_value = metal
+    return m
+
+
+def new_obj(name, bm, material=None):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(o)
+    if material:
+        o.data.materials.append(material)
+    return o
+
+
+def apply_mods(o):
+    bpy.context.view_layer.objects.active = o
+    for m in list(o.modifiers):
+        bpy.ops.object.modifier_apply(modifier=m.name)
+
+
+def box_bm(cx, cy, cz, sx, sy, sz):
+    """ゲーム座標の中心と寸法で箱"""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        g = Vector((v.co.x * sx + cx, v.co.y * sy + cy, v.co.z * sz + cz))
+        v.co = G(g.x, g.y, g.z)
+    return bm
+
+
+def cutter_box(name, cx, cy, cz, sx, sy, sz):
+    o = new_obj(name, box_bm(cx, cy, cz, sx, sy, sz))
+    return o
+
+
+def cutter_cyl(name, cx, cy, cz, r, depth, axis='z', verts=40):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=verts, radius1=r, radius2=r, depth=depth)
+    # create_cone の軸は Blender の z。ゲームの z 軸（Blender の -y）に向ける
+    for v in bm.verts:
+        x, y, z = v.co
+        if axis == 'z':
+            v.co = G(cx + x, cy + y, cz + z)
+        else:
+            v.co = G(cx + z, cy + x, cz + y)
+    return new_obj(name, bm)
+
+
+def boolean(o, cutter, op='DIFFERENCE'):
+    m = o.modifiers.new('bool', 'BOOLEAN')
+    m.operation = op
+    m.object = cutter
+    m.solver = 'EXACT'
+    apply_mods(o)
+    bpy.data.objects.remove(cutter)
+
+
+def bevel(o, width, segments=3, limit=None):
+    m = o.modifiers.new('bevel', 'BEVEL')
+    m.width = width
+    m.segments = segments
+    m.limit_method = 'ANGLE'
+    m.angle_limit = math.radians(limit or 30)
+    m.harden_normals = False
+    apply_mods(o)
+
+
+def smooth_shade(o, angle=35):
+    for p in o.data.polygons:
+        p.use_smooth = True
+    try:
+        o.data.set_sharp_from_angle(angle=math.radians(angle))
+    except Exception:
+        pass
+
+
+def merge_planes(name, quads, material):
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.new()
+    for corners in quads:
+        vs = [bm.verts.new(G(*c)) for c in corners]
+        f = bm.faces.new(vs)
+        for loop, uv in zip(f.loops, [(0, 0), (1, 0), (1, 1), (0, 1)]):
+            loop[uvl].uv = uv
+    return new_obj(name, bm, material)
+
+
+M = {
+    'paint': mat('BusPaint', (0.73, 0.7, 0.63, 1), 0.35, 0.1),
+    'glass': mat('BusGlass', (0.1, 0.12, 0.14, 1), 0.05),
+    'dark': mat('BusDark', (0.08, 0.08, 0.09, 1), 0.6),
+    'lamp': mat('BusLamp', (0.95, 0.94, 0.88, 1), 0.2),
+    'tail': mat('BusTail', (0.5, 0.05, 0.04, 1), 0.3),
+    'dest': mat('BusDest', (0.05, 0.05, 0.05, 1), 0.4),
+    'tire': mat('Tire', (0.06, 0.06, 0.06, 1), 0.9),
+    'paper': mat('LanternPaper', (0.85, 0.15, 0.1, 1), 0.7),
+    'cap': mat('LanternCap', (0.05, 0.05, 0.05, 1), 0.4),
+    'vm': mat('VmShell', (0.66, 0.68, 0.69, 1), 0.5, 0.15),
+}
+
+# ================================================================ バス
+L, W, H, CLEAR = 9.0, 2.3, 3.05, 0.21
+BODY_H = H - CLEAR
+WHEELS_X = (-L / 2 + 2.0, L / 2 - 2.1)
+
+body = new_obj('bus_body', box_bm(0, CLEAR + BODY_H / 2, 0, L, BODY_H, W), M['paint'])
+# 前の窓を少し寝かせる：前面の上の辺をうしろへ
+for v in body.data.vertices:
+    g = Vector((v.co.x, v.co.z, -v.co.y))
+    if g.x < 0 and g.y > CLEAR + BODY_H * 0.9:
+        v.co.x += 0.18
+# 角を丸める（大きめの丸み）
+bevel(body, 0.16, segments=5)
+# タイヤの入るくぼみ（左右から）
+for wx in WHEELS_X:
+    for sz in (-1, 1):
+        boolean(body, cutter_cyl('arch', wx, 0.46, sz * (W / 2), 0.56, 0.55))
+# 窓の帯：側面を少しへこませて、窓が車体より奥に入って見えるように（窓枠ができる）
+for sz in (-1, 1):
+    for i in range(6):
+        x = -L / 2 + 1.9 + i * 1.18
+        if sz > 0 and abs(x) < 0.7:
+            continue
+        boolean(body, cutter_box('win', x, 1.95, sz * (W / 2), 1.06, 0.95, 0.05))
+# 中ドアの戸袋（へこみ）
+boolean(body, cutter_box('door', 0, CLEAR + 1.08, W / 2, 1.0, 2.1, 0.06))
+# 前の窓・うしろの窓のへこみ
+boolean(body, cutter_box('front', -L / 2 + 0.05, 1.95, 0, 0.3, 1.45, W - 0.42))
+boolean(body, cutter_box('rear', L / 2, 2.1, 0, 0.05, 0.8, W - 0.5))
+smooth_shade(body, 40)
+
+# 窓ガラス（へこみの奥、UV は窓ごとに 0..1）
+quads = []
+for sz in (-1, 1):
+    for i in range(6):
+        x = -L / 2 + 1.9 + i * 1.18
+        if sz > 0 and abs(x) < 0.7:
+            continue
+        zz = sz * (W / 2 - 0.022)
+        a, b = (x - 0.53, x + 0.53) if sz > 0 else (x + 0.53, x - 0.53)
+        quads.append([(a, 1.475, zz), (b, 1.475, zz), (b, 2.425, zz), (a, 2.425, zz)])
+quads.append([(L / 2 - 0.022, 1.7, W / 2 - 0.25), (L / 2 - 0.022, 1.7, -W / 2 + 0.25), (L / 2 - 0.022, 2.5, -W / 2 + 0.25), (L / 2 - 0.022, 2.5, W / 2 - 0.25)])
+merge_planes('bus_glass_side', quads, M['glass'])
+# 前の窓：寝かせた前面に沿って
+fx0, fx1 = -L / 2 + 0.11, -L / 2 + 0.2
+merge_planes('bus_glass_front', [[(fx0, 1.23, -W / 2 + 0.21), (fx0, 1.23, W / 2 - 0.21), (fx1, 2.67, W / 2 - 0.21), (fx1, 2.67, -W / 2 + 0.21)]], M['glass'])
+
+# 行き先の表示（前の上と、左側）
+merge_planes('bus_dest_front', [[(fx1 + 0.02, 2.72, -0.7), (fx1 + 0.02, 2.72, 0.7), (fx1 + 0.03, 2.92, 0.7), (fx1 + 0.03, 2.92, -0.7)]], M['dest'])
+merge_planes('bus_dest_side', [[(-L / 2 + 0.85, 2.5, W / 2 + 0.004), (-L / 2 + 1.95, 2.5, W / 2 + 0.004), (-L / 2 + 1.95, 2.7, W / 2 + 0.004), (-L / 2 + 0.85, 2.7, W / 2 + 0.004)]], M['dest'])
+
+# バンパー・屋根のクーラー・ミラー・くぼみの内側（黒い部品）
+dark = []
+bm = box_bm(-L / 2 - 0.02, CLEAR + 0.18, 0, 0.16, 0.34, W + 0.02); dark.append(new_obj('d1', bm))
+bm = box_bm(L / 2 + 0.02, CLEAR + 0.18, 0, 0.16, 0.34, W + 0.02); dark.append(new_obj('d2', bm))
+bm = box_bm(1.2, H + 0.12, 0, 1.6, 0.24, 1.3); dark.append(new_obj('d3', bm))
+# ミラー（左右）：腕と鏡
+for sz in (-1, 1):
+    dark.append(new_obj('m1', box_bm(-L / 2 - 0.2, 2.45, sz * (W / 2 - 0.05), 0.42, 0.04, 0.04)))
+    dark.append(new_obj('m2', box_bm(-L / 2 - 0.42, 2.2, sz * (W / 2 - 0.05), 0.04, 0.55, 0.04)))
+    dark.append(new_obj('m3', box_bm(-L / 2 - 0.44, 1.9, sz * (W / 2 - 0.05), 0.07, 0.36, 0.24)))
+for o in dark:
+    bevel(o, 0.03, segments=2)
+bpy.ops.object.select_all(action='DESELECT')
+for o in dark:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = dark[0]
+bpy.ops.object.join()
+dk = bpy.context.view_layer.objects.active
+dk.name = 'bus_dark'
+dk.data.materials.clear(); dk.data.materials.append(M['dark'])
+smooth_shade(dk, 40)
+
+# ライト（前の丸いヘッドライト2つずつ）とテールランプ
+lamps = []
+for z in (-0.85, -0.55, 0.55, 0.85):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=0.09, radius2=0.08, depth=0.05)
+    for v in bm.verts:
+        x, y, zz = v.co
+        v.co = G(-L / 2 - 0.0 + zz * 0.5 + 0.02, 0.78 + y, z + x)
+    lamps.append(new_obj('lamp', bm))
+bpy.ops.object.select_all(action='DESELECT')
+for o in lamps:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = lamps[0]
+bpy.ops.object.join()
+lp = bpy.context.view_layer.objects.active
+lp.name = 'bus_lamp'
+lp.data.materials.clear(); lp.data.materials.append(M['lamp'])
+tails = [new_obj('t', box_bm(L / 2 + 0.005, 1.0, z, 0.04, 0.34, 0.16)) for z in (-0.92, 0.92)]
+bpy.ops.object.select_all(action='DESELECT')
+for o in tails:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = tails[0]
+bpy.ops.object.join()
+tl = bpy.context.view_layer.objects.active
+tl.name = 'bus_tail'
+tl.data.materials.clear(); tl.data.materials.append(M['tail'])
+
+# タイヤ（1本）：丸みのあるタイヤとホイール、ナット
+bm = bmesh.new()
+bmesh.ops.create_cone(bm, cap_ends=True, segments=36, radius1=0.46, radius2=0.46, depth=0.28)
+for v in bm.verts:
+    x, y, z = v.co
+    v.co = G(x, y, z)  # 軸はゲームの z
+tire = new_obj('bus_wheel', bm, M['tire'])
+bevel(tire, 0.08, segments=4, limit=60)
+hub_bm = bmesh.new()
+bmesh.ops.create_cone(hub_bm, cap_ends=True, segments=24, radius1=0.25, radius2=0.22, depth=0.3)
+for v in hub_bm.verts:
+    x, y, z = v.co
+    v.co = G(x, y, z)
+hub = new_obj('hub', hub_bm, mat('Hub', (0.6, 0.62, 0.64, 1), 0.35, 0.7))
+for k in range(8):
+    a = k / 8 * math.tau
+    nb = bmesh.new()
+    bmesh.ops.create_cone(nb, cap_ends=True, segments=6, radius1=0.022, radius2=0.022, depth=0.34)
+    for v in nb.verts:
+        x, y, z = v.co
+        v.co = G(x + math.cos(a) * 0.15, y + math.sin(a) * 0.15, z)
+    new_obj('nut', nb, hub.data.materials[0])
+bpy.ops.object.select_all(action='DESELECT')
+for o in scene.objects:
+    if o.name.startswith('nut') or o.name == 'hub' or o.name == 'bus_wheel':
+        o.select_set(True)
+bpy.context.view_layer.objects.active = tire
+bpy.ops.object.join()
+smooth_shade(tire, 40)
+
+# ================================================================ 赤ちょうちん
+segs, rows = 32, 48
+HH, R0 = 0.29, 0.205
+bm = bmesh.new()
+uvl = bm.loops.layers.uv.new()
+grid = []
+for j in range(rows + 1):
+    t = j / rows
+    y = -HH + 2 * HH * t
+    r = R0 * math.sqrt(max(0.0, 1 - (y / (HH * 1.08)) ** 2))
+    # 竹ひごの輪の間で紙がふくらむ（輪のところでくびれる）
+    rib = abs(math.sin(t * math.pi * 14))
+    r *= 0.965 + 0.035 * rib
+    ring = []
+    for i in range(segs + 1):
+        a = i / segs * math.tau
+        ring.append(bm.verts.new(G(math.cos(a) * r, y, math.sin(a) * r)))
+    grid.append(ring)
+for j in range(rows):
+    for i in range(segs):
+        f = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+        for loop, (u, v) in zip(f.loops, [(i / segs, j / rows), ((i + 1) / segs, j / rows), ((i + 1) / segs, (j + 1) / rows), (i / segs, (j + 1) / rows)]):
+            loop[uvl].uv = (u, v)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+paper = new_obj('lantern_paper', bm, M['paper'])
+smooth_shade(paper, 80)
+caps = []
+for y, h in ((HH - 0.01, 0.06), (-HH + 0.01, 0.06)):
+    cb = bmesh.new()
+    bmesh.ops.create_cone(cb, cap_ends=True, segments=24, radius1=0.105, radius2=0.105, depth=h)
+    for v in cb.verts:
+        x, yy, z = v.co
+        v.co = G(x, y + z, yy)
+    caps.append(new_obj('cap', cb))
+# 吊り手の輪
+tb = bmesh.new()
+bmesh.ops.create_circle(tb, cap_ends=False, segments=16, radius=0.035)
+for v in tb.verts:
+    x, y, z = v.co
+    v.co = G(x, HH + 0.07 + y, 0)
+ring = new_obj('ring', tb)
+sk = ring.modifiers.new('sk', 'SKIN')
+apply_mods(ring)
+bpy.ops.object.select_all(action='DESELECT')
+for o in caps:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = caps[0]
+bpy.ops.object.join()
+cp = bpy.context.view_layer.objects.active
+cp.name = 'lantern_cap'
+cp.data.materials.clear(); cp.data.materials.append(M['cap'])
+bevel(cp, 0.01, segments=2)
+bpy.data.objects.remove(ring)
+
+# ================================================================ 自動販売機の外装
+VW, VH, VD = 1.0, 1.83, 0.7
+shell = new_obj('vm_shell', box_bm(0, VH / 2 + 0.06, 0, VW, VH, VD), M['vm'])
+# 前面は、絵の板をはめ込むために 2cm へこませる（まわりに縁が残る）
+boolean(shell, cutter_box('face', 0, VH / 2 + 0.06, -VD / 2, VW - 0.06, VH - 0.1, 0.04))
+# 上のひさし
+lip = new_obj('lip', box_bm(0, VH + 0.07, -0.02, VW + 0.03, 0.05, VD + 0.06))
+boolean(shell, lip, 'UNION')
+# 側面の継ぎ目と、うしろの通気口
+for sx in (-1, 1):
+    for y in (0.6, 1.25):
+        boolean(shell, cutter_box('seam', sx * VW / 2, y, 0, 0.01, 0.012, VD - 0.08))
+for k in range(8):
+    boolean(shell, cutter_box('vent', 0, 0.25 + k * 0.04, VD / 2, 0.6, 0.012, 0.02))
+# 台座
+plinth = new_obj('plinth', box_bm(0, 0.03, 0, VW - 0.04, 0.06, VD - 0.04))
+boolean(shell, plinth, 'UNION')
+bevel(shell, 0.025, segments=3)
+smooth_shade(shell, 40)
+
+# ================================================================ 書き出し
+for o in scene.objects:
+    o.select_set(True)
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_yup=True,
+                          export_materials='PLACEHOLDER', export_texcoords=True, export_normals=True)
+print('exported', OUT, os.path.getsize(OUT) // 1024, 'KB')
+for o in scene.objects:
+    print('OBJ', o.name, len(o.data.polygons))
+
+if PREVIEW:
+    os.makedirs(PREVIEW, exist_ok=True)
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+    sun.data.energy = 4
+    sun.rotation_euler = (0.8, 0.2, 0.6)
+    scene.collection.objects.link(sun)
+    scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_EEVEE'
+    scene.render.resolution_x, scene.render.resolution_y = 960, 540
+    world = bpy.data.worlds.new('w'); scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.5, 0.55, 0.6, 1)
+    for name, pos, look in [('bus', G(-9, 3.0, 7), G(0, 1.3, 0)), ('bus_side', G(2, 1.2, 6), G(0, 1.4, 0))]:
+        cam.location = pos
+        d = look - pos
+        cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = os.path.join(PREVIEW, name + '.png')
+        bpy.ops.render.render(write_still=True)

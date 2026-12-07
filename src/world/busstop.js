@@ -5,7 +5,6 @@ import { mulberry32 } from '../noise.js';
 import { tileNoise } from '../textures.js';
 import { heightAt, CURB_Z, SIDEWALK_Y, BUS_PATH_Z, stampGrass } from './terrain.js';
 import { MovingPart } from '../collision.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const ROAD_Y = 0.0;          // 車道の面
 const ROAD_FAR = -8.3;       // 車道の向こう側の端
@@ -242,22 +241,22 @@ function vmFrontTexture() {
 }
 
 // 夜の街でも使う：x, z, rotY（0 で前面が -Z）、y：置く面の高さ、light：足もとを照らす灯りの強さ
-export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y = SIDEWALK_Y, rotY = 0, light: lightPower = 0.7 } = {}) {
+export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y = SIDEWALK_Y, rotY = 0, light: lightPower = 0.7, street }) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.rotation.y = rotY;
   const { map, emissive, W, H } = vmFrontTexture();
   const front = new THREE.MeshStandardMaterial({ map, color: 0xb8bbbd, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, envMapIntensity: 0.4 }); // 夕方：見本の窓とボタンが灯っている
   const body = new THREE.MeshStandardMaterial({ color: 0xa9adae, roughness: 0.55, metalness: 0.15, envMapIntensity: 0.4 });
-  // 本体（前面にテクスチャ）
-  const main = new THREE.Mesh(new THREE.BoxGeometry(VM.w, VM.h, VM.d).translate(0, VM.h / 2 + 0.06, 0), [body, body, body, body, front, body]); // +Z 面が前面（下で半回転して車道へ向ける）
-  main.rotation.y = Math.PI; // 前面を車道（-Z）へ
-  // 台座
-  const plinth = new THREE.Mesh(box(VM.w - 0.04, 0.06, VM.d - 0.04, 0, 0.03, 0), new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.7 }));
+  // 外装は Blender 製（丸い角、上のひさし、側面の継ぎ目、うしろの通気口）。前面の絵は、2cm へこんだ所にはめた板
+  const main = street.getObjectByName('vm_shell').clone();
+  main.material = body;
+  const FW = VM.w - 0.06, FH = VM.h - 0.1;
+  const fz = -VM.d / 2 + 0.019; // 前面の板（ローカル）
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(FW, FH).rotateY(Math.PI).translate(0, 0.06 + VM.h / 2, fz), front);
+  const toY = (py) => 0.11 + FH * (1 - py / H);
+  const toX = (px) => -(px / W - 0.5) * FW; // 前面は -Z を向くので左右が反転
   // 見本窓のガラス（前に少し出して映り込み）
-  const fz = -VM.d / 2; // 前面（ローカル）
-  const toY = (py) => 0.06 + VM.h * (1 - py / H);
-  const toX = (px) => -(px / W - 0.5) * VM.w; // 前面は回転しているので左右が反転
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(VM.w - 0.09, VM.h * 430 / H).rotateY(Math.PI).translate(0, toY(72 + 215), fz - 0.012),
     new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, roughness: 0.08, metalness: 0, envMapIntensity: 0.5 }));
   // お釣りのレバー：お金を入れるところの右下、銀色の小さな出っぱり
@@ -278,16 +277,15 @@ export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y =
   hole.geometry.rotateY(Math.PI); hole.position.z = -0.322;
   bin.add(hole);
   bin.position.set(-(VM.w / 2 + 0.24), 0, -0.1);
-  for (const m of [main, plinth, glass, lever, outlet, ...bin.children]) { m.castShadow = m !== glass; m.receiveShadow = true; }
-  g.add(main, plinth, glass, lever, outlet, bin);
+  for (const m of [main, panel, glass, lever, outlet, ...bin.children]) { m.castShadow = m !== glass; m.receiveShadow = true; }
+  g.add(main, panel, glass, lever, outlet, bin);
+  // 当たり判定は前面の板にそろえた箱（縁や台座の段、取り出し口のフチで、登る途中に引っかからないように）
+  const col = new THREE.Mesh(box(VM.w, VM.h + 0.06, VM.d - 0.02, 0, (VM.h + 0.06) / 2, 0.01));
+  col.visible = false;
+  g.add(col);
   scene.add(g);
   g.updateMatrixWorld(true);
-  // 当たり判定の台座は本体と面をそろえる（2cm 引っこんだ段の下で天井に張りついて止まらないように）。取り出し口のフチも見た目だけ
-  const plinthCol = new THREE.Mesh(box(VM.w, 0.06, VM.d, 0, 0.03, 0));
-  plinthCol.visible = false;
-  g.add(plinthCol);
-  g.updateMatrixWorld(true);
-  colliders.push(main, plinthCol, lever, bin.children[0]);
+  colliders.push(col, lever, bin.children[0]);
   // 機械の灯り（足もとをほのかに照らす）
   const light = new THREE.PointLight(0xdfeaff, lightPower, 2.4, 2);
   light.position.set(0, 1.1, -VM.d / 2 - 0.6).applyMatrix4(g.matrixWorld);
@@ -299,7 +297,8 @@ export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y =
 
 // --- バス：遠くから来て停まり、ドアを開けて待ち、また走り去る ---
 const BUS = { L: 9.0, W: 2.3, H: 3.05, clear: 0.21 }; // 裾は低め：縁石から跳べば届く
-const BUS_Z = CURB_Z - 0.03 - BUS.W / 2; // 車線の中の位置（左側を歩道に寄せる）
+const BUS_Z = CURB_Z - 0.03 - BUS.W / 2;
+const DOOR_Z = BUS.W / 2 - 0.03; // 戸袋のへこみの中 // 車線の中の位置（左側を歩道に寄せる）
 
 function busDestTexture() {
   return canvasTex(512, 96, (c, w, h) => {
@@ -310,7 +309,7 @@ function busDestTexture() {
   });
 }
 
-function createBusModel({ night = false } = {}) {
+function createBusModel({ night = false, street }) {
   const g = new THREE.Group();
   const { L, W, H, clear } = BUS;
   const cream = new THREE.MeshStandardMaterial({ color: 0xb9b2a0, roughness: 0.4, metalness: 0.1, envMapIntensity: 0.5 });
@@ -337,9 +336,9 @@ function createBusModel({ night = false } = {}) {
   const glass = new THREE.MeshPhysicalMaterial({ map: sideTex, emissiveMap: sideTex, emissive: 0xffd8a8, emissiveIntensity: night ? 1.1 : 0.25, roughness: 0.08, metalness: 0, envMapIntensity: 1.2, clearcoat: 1 });
   const frontGlass = glass.clone(); frontGlass.map = frontTex; frontGlass.emissiveMap = frontTex;
   const bodyH = H - clear;
-  // 車体（角を少し丸めた箱の代わりに、少し小さい箱を重ねて角を落とす）
-  // 車体：角の丸い箱。緑の帯（窓の下と裾）は高さで塗り分けて、丸い角にもそのまま回り込ませる
-  const body = new THREE.Mesh(new RoundedBoxGeometry(L, bodyH, W, 4, 0.16).translate(0, clear + bodyH / 2, 0), cream);
+  // Blender で作った車体（tools/build_street.py）：丸い角、寝かせた前の窓、窓の奥まった縁、タイヤのくぼみ
+  const part = (name, m) => { const o = street.getObjectByName(name).clone(); o.material = m; return o; };
+  // 緑の帯（窓の下と裾）は高さで塗り分けて、丸い角にもそのまま回り込ませる
   cream.onBeforeCompile = (sh) => {
     sh.uniforms.uStripe = { value: green.color };
     sh.vertexShader = 'varying float vBusY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBusY = position.y;');
@@ -348,64 +347,41 @@ function createBusModel({ night = false } = {}) {
       diffuseColor.rgb = mix(diffuseColor.rgb, uStripe, clamp(band, 0.0, 1.0));`);
   };
   cream.customProgramCacheKey = () => 'bus-body';
-  // 窓：両側面の帯状の窓、前の大きな窓、うしろの窓
-  const win = [];
-  for (const sz of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      const x = -L / 2 + 1.9 + i * 1.18;
-      if (sz > 0 && Math.abs(x) < 0.7) continue; // 中ドアの位置は窓なし
-      win.push(new THREE.PlaneGeometry(1.06, 0.95).rotateY(sz > 0 ? 0 : Math.PI).translate(x, 1.95, sz * (W / 2 + 0.003)));
-    }
-  }
-  win.push(new THREE.PlaneGeometry(W - 0.5, 0.8).rotateY(Math.PI / 2).translate(L / 2 + 0.003, 2.1, 0));
+  const body = part('bus_body', cream);
   const windows = new THREE.Group();
-  windows.add(new THREE.Mesh(mergeGeometries(win), glass));
-  windows.add(new THREE.Mesh(new THREE.PlaneGeometry(W - 0.4, 1.45).rotateY(-Math.PI / 2).translate(-L / 2 - 0.003, 1.95, 0), frontGlass)); // 前（-X）
-  // 中ドア（ガラス入りの2枚戸）。開くときは外へ少し出て横へすべる
+  windows.add(part('bus_glass_side', glass), part('bus_glass_front', frontGlass));
+  // 中ドア（ガラス入りの2枚戸）。戸袋のへこみの中で、開くときは外へ少し出て横へすべる
   const door = new THREE.Group();
   const doorLeaf = (x) => {
     const leaf = new THREE.Group();
     leaf.add(new THREE.Mesh(box(0.5, 2.05, 0.03, 0, 0, 0), dark));
     leaf.add(new THREE.Mesh(new THREE.PlaneGeometry(0.4, 1.3).translate(0, 0.3, 0.017), glass));
-    leaf.position.set(x, clear + 1.08, W / 2 + 0.005);
+    leaf.position.set(x, clear + 1.08, DOOR_Z);
     return leaf;
   };
   door.leaves = [doorLeaf(-0.25), doorLeaf(0.25)];
   door.add(...door.leaves);
   // 行き先の表示（前と左側）
   const destMat = new THREE.MeshStandardMaterial({ map: busDestTexture(), emissiveMap: busDestTexture(), emissive: 0xffffff, emissiveIntensity: 0.8 });
-  const dest = new THREE.Mesh(mergeGeometries([
-    new THREE.PlaneGeometry(1.5, 0.28).rotateY(-Math.PI / 2).translate(-L / 2 - 0.006, H - 0.38, 0),
-    new THREE.PlaneGeometry(1.1, 0.2).translate(-L / 2 + 1.4, 2.6, W / 2 + 0.006),
-  ]), destMat);
-  // バンパー、ライト、ミラー、屋根のクーラー
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xf5f3e8, emissive: 0xfff0c8, emissiveIntensity: 3.0, roughness: 0.2 }); // 夕方なのでライトを点けて走る
+  // ライトは点けて走る（夕方と夜）
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xf5f3e8, emissive: 0xfff0c8, emissiveIntensity: 3.0, roughness: 0.2 });
   const tail = new THREE.MeshStandardMaterial({ color: 0x8a1410, emissive: 0xff2010, emissiveIntensity: 1.2, roughness: 0.3 });
-  const parts = new THREE.Mesh(mergeGeometries([
-    box(0.12, 0.3, W + 0.04, -L / 2 - 0.04, clear + 0.1, 0), box(0.12, 0.3, W + 0.04, L / 2 + 0.04, clear + 0.1, 0),
-    box(1.4, 0.22, 1.2, 1.2, H + 0.1, 0),
-    // ミラーの腕と鏡
-    box(0.5, 0.04, 0.04, -L / 2 - 0.25, 2.4, W / 2 - 0.1), box(0.04, 0.6, 0.04, -L / 2 - 0.5, 2.15, W / 2 - 0.1),
-    box(0.06, 0.34, 0.22, -L / 2 - 0.5, 1.85, W / 2 - 0.1),
-  ]), dark);
-  const lamps = new THREE.Mesh(mergeGeometries([-0.85, 0.85].map((z) => new THREE.CylinderGeometry(0.1, 0.1, 0.03, 16).rotateZ(Math.PI / 2).translate(-L / 2 - 0.01, 0.72, z))), lamp);
-  const tails = new THREE.Mesh(mergeGeometries([-0.9, 0.9].map((z) => box(0.03, 0.3, 0.14, L / 2 + 0.01, 0.95, z))), tail);
-  // タイヤ（前と後ろ）
-  const tire = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 });
   const hubMat = new THREE.MeshStandardMaterial({ color: 0x9a9ea2, metalness: 0.7, roughness: 0.35 });
   const wheels = [];
   for (const x of [-L / 2 + 2.0, L / 2 - 2.1]) {
     for (const sz of [-1, 1]) {
       const w = new THREE.Group();
-      w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.28, 28).rotateX(Math.PI / 2), tire));
-      w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.29, 16).rotateX(Math.PI / 2), hubMat));
+      const t = street.getObjectByName('bus_wheel').clone();
+      // タイヤとホイール（ナット）は別の材質（書き出しでは 1 つのメッシュに 2 つの材質）
+      t.traverse((o) => { if (o.isMesh) o.material = /hub/i.test(o.material.name) ? hubMat : tireMat; });
+      if (sz < 0) t.rotation.y = Math.PI; // ホイールの面を外へ
+      w.add(t);
       w.position.set(x, 0.46, sz * (W / 2 - 0.2));
       wheels.push(w);
     }
   }
-  // タイヤの上のへこみ（黒い影）
-  const arches = new THREE.Mesh(mergeGeometries([-L / 2 + 2.0, L / 2 - 2.1].flatMap((x) => [-1, 1].map((sz) => box(1.12, 0.5, 0.02, x, 0.62, sz * (W / 2 + 0.002))))), dark);
-  g.add(body, windows, door, dest, parts, lamps, tails, arches, ...wheels);
+  g.add(body, windows, door, part('bus_dest_front', destMat), part('bus_dest_side', destMat), part('bus_dark', dark), part('bus_lamp', lamp), part('bus_tail', tail), ...wheels);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   windows.traverse((o) => { o.castShadow = false; });
   // 当たり判定用（バスのローカル座標）：車体の箱とタイヤ
@@ -418,9 +394,9 @@ function createBusModel({ night = false } = {}) {
 
 // z：車線の位置、stopX：停まる位置、t0：時間割のどこから始めるか、once：一度走り去ったらもう来ない
 export class Bus {
-  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false, night = false } = {}) {
+  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false, night = false, street } = {}) {
     this.z = z; this.stopX = stopX; this.once = once;
-    const { group, door, wheels, colMeshes } = createBusModel({ night }); // 夜は車内灯の明るい窓
+    const { group, door, wheels, colMeshes } = createBusModel({ night, street }); // 夜は車内灯の明るい窓
     this.group = group; this.door = door; this.wheels = wheels;
     scene.add(group);
     this.part = world.add(new MovingPart(colMeshes));
@@ -475,7 +451,7 @@ export class Bus {
     this.door.leaves.forEach((leaf, i) => {
       const s = i ? 1 : -1;
       leaf.position.x = s * (0.25 + 0.42 * this.doorOpen);
-      leaf.position.z = BUS.W / 2 + 0.005 + 0.06 * Math.sin(Math.PI * Math.min(1, this.doorOpen * 1.3));
+      leaf.position.z = DOOR_Z + 0.07 * Math.sin(Math.PI * Math.min(1, this.doorOpen * 1.3));
     });
     // エンジン音：近いほど大きく、加速中は高く
     const dist = Math.hypot(this.x, this.z);
@@ -484,11 +460,11 @@ export class Bus {
   }
 }
 
-export function createBusStop(scene, colliders) {
+export function createBusStop(scene, colliders, { street }) {
   createRoad(scene, colliders);
   createSign(scene, colliders);
   createBench(scene, colliders);
-  const vm = createVendingMachine(scene, colliders);
+  const vm = createVendingMachine(scene, colliders, { street });
   // 東の踏み分け道（草原へ帰る）：草を薄く
   for (let x = 2.4; x <= 5.5; x += 0.2) stampGrass(x, BUS_PATH_Z + Math.sin(x * 1.3) * 0.08, 0.32, 0.2);
   // 歩道のうしろの草むらに、小さな石をいくつか
@@ -509,6 +485,6 @@ export function createBusStop(scene, colliders) {
   return {
     vm,
     rocks,
-    makeBus: (world, sfx) => new Bus(scene, world, sfx),
+    makeBus: (world, sfx) => new Bus(scene, world, sfx, { street }),
   };
 }

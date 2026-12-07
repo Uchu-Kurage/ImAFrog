@@ -230,7 +230,7 @@ async function init() {
   let startLeaf = null;
   let gimLayout = null, gimRock = null, slide = null, tunnel = null, scannedRocks = null;
   let pondCenter = null;
-  let busStop = null, bus = null, city = null, cityPeople = false, puddleT = 0, higuT = 2;
+  let street = null, busStop = null, bus = null, city = null, cityPeople = false, puddleT = 0, higuT = 2;
   let minimap;
   if (MAP === 'pond') {
     // 小さな庭池：苔むした岩（スタート）・木・キノコ・ポトス・蓮
@@ -279,12 +279,14 @@ async function init() {
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, trees: meadow.trees, rocks: meadow.rocks });
   } else if (MAP === 'city') {
     await progress(0.5, '夜の街をつくっています…');
-    city = createCity(scene, colliders, { low: LOW });
+    street = (await new GLTFLoader().loadAsync('./models/street.glb')).scene; // バス・ちょうちん・自販機（Blender 製）
+    city = createCity(scene, colliders, { low: LOW, street });
     setFlySpots(city.lights);
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, city: true });
   } else {
     await progress(0.5, 'バス停をつくっています…');
-    busStop = createBusStop(scene, colliders);
+    street = (await new GLTFLoader().loadAsync('./models/street.glb')).scene;
+    busStop = createBusStop(scene, colliders, { street });
     // ベンチのうしろは森：手前に枝を張った木、その奥に遠景の森（車道の向こうには置かない）
     await progress(0.58, '森を育てています…');
     const [barkPhoto, leafCluster] = await Promise.all([loadPBR('bark_willow_02', 2.15), loadLeafCluster()]);
@@ -350,7 +352,7 @@ async function init() {
   if (npc) npc.sfx = sfx;
   if (busStop) bus = busStop.makeBus(collider, sfx);
   // 夜の街：乗ってきたバスが停まっていて、しばらくすると走り去る（もう来ない）
-  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 16 + 8 + 13 - 6, once: true, night: true });
+  if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 16 + 8 + 13 - 6, once: true, night: true, street });
   const narration = new Narration();
   const bubble = new Bubble(camera);
   const story = { metNpc: false, leaving1: !!params.get('from'), leaving2: false }; // 帰ってきたときは見送りの声はもうない

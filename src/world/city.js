@@ -404,7 +404,7 @@ function createBuildings(scene, colliders, rnd) {
 }
 
 // --- 居酒屋：木の格子、暖簾、赤ちょうちん、すりガラスの戸 ---
-function createIzakaya(scene, colliders, sfx) {
+function createIzakaya(scene, colliders, street) {
   const { x0, x1 } = IZAKAYA, w = x1 - x0, cx = (x0 + x1) / 2, fz = CITY.front;
   const h = 7;
   const g = new THREE.Group();
@@ -475,9 +475,10 @@ function createIzakaya(scene, colliders, sfx) {
   const lanterns = [];
   for (const lx of [x0 + 0.35, x1 - 0.35]) {
     const l = new THREE.Group();
-    l.add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 16).scale(1, 1.45, 1), lanternMat));
-    l.add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 16).translate(0, 0.29, 0), capMat));
-    l.add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 16).translate(0, -0.29, 0), capMat));
+    // Blender 製：竹ひごの輪の間で紙がふくらむ形と、黒い上下の枠
+    const paper = street.getObjectByName('lantern_paper').clone(); paper.material = lanternMat;
+    const cap = street.getObjectByName('lantern_cap').clone(); cap.material = capMat;
+    l.add(paper, cap);
     l.position.set(lx, 2.45, fz - 0.32);
     lanterns.push(l);
     g.add(l);
@@ -672,17 +673,17 @@ class People {
   }
 }
 
-export function createCity(scene, colliders, { low = false } = {}) {
+export function createCity(scene, colliders, { low = false, street }) {
   const rnd = mulberry32(2024);
   createStreet(scene, colliders);
   const puddles = createPuddles(scene, low);
   const flicker = createBuildings(scene, colliders, rnd);
-  const izakaya = createIzakaya(scene, colliders);
+  const izakaya = createIzakaya(scene, colliders, street);
   createPoles(scene, colliders);
   const beacons = createSkyline(scene, rnd);
   // 自動販売機（居酒屋の向かい）
-  createVendingMachine(scene, colliders, { x: -1.2, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 1.0 });
-  createVendingMachine(scene, colliders, { x: -0.15, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 0.6 });
+  createVendingMachine(scene, colliders, { x: -1.2, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 1.0, street });
+  createVendingMachine(scene, colliders, { x: -0.15, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 0.6, street });
   let people = null;
   let t = 0;
   return {
