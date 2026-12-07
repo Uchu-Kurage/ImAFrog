@@ -101,13 +101,15 @@ function createRoad(scene, colliders) {
 }
 
 // --- バス停の標識：丸い看板、時刻表、重しの台 ---
-function createSign(scene, colliders) {
+function createSign(scene, colliders, street) {
   const g = new THREE.Group();
   g.position.set(STOP_X, SIDEWALK_Y, CURB_Z + 0.4);
   const steel = new THREE.MeshStandardMaterial({ color: 0xa9adb0, roughness: 0.4, metalness: 0.7 });
   const paint = new THREE.MeshStandardMaterial({ color: 0x9d998e, roughness: 0.8 });
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.25, 12).translate(0, 1.125 + 0.08, 0), steel);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.16, 24).translate(0, 0.08, 0), paint);
+  // 重し：回し引きのコンクリートとゴムの縁（Blender 製）
+  const base = street.getObjectByName('sign_base').clone(); base.material = paint;
+  const rubber = street.getObjectByName('sign_rubber').clone(); rubber.material = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.85 });
   const signTex = canvasTex(512, 512, (c, w, h) => {
     c.fillStyle = '#f4f2ea'; c.beginPath(); c.arc(256, 256, 250, 0, Math.PI * 2); c.fill();
     c.lineWidth = 34; c.strokeStyle = '#2c6db0'; c.beginPath(); c.arc(256, 256, 222, 0, Math.PI * 2); c.stroke();
@@ -134,14 +136,14 @@ function createSign(scene, colliders) {
   });
   const tt = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.38, 0.02).translate(0, 1.35, 0.03),
     [paint, paint, paint, paint, new THREE.MeshStandardMaterial({ map: ttTex, roughness: 0.7, color: 0xbdbdbd }), paint]);
-  for (const m of [pole, base, disc, tt]) { m.castShadow = m.receiveShadow = true; g.add(m); }
+  for (const m of [pole, base, rubber, disc, tt]) { m.castShadow = m.receiveShadow = true; g.add(m); }
   scene.add(g);
   g.updateMatrixWorld(true);
   colliders.push(pole, base, tt);
 }
 
 // --- ベンチ：日焼けした木の板と、さびた脚 ---
-function createBench(scene, colliders) {
+function createBench(scene, colliders, street) {
   const g = new THREE.Group();
   g.position.set(-0.75, SIDEWALK_Y, 0.42);
   const woodTex = canvasTex(256, 64, (c, w, h) => {
@@ -158,18 +160,9 @@ function createBench(scene, colliders) {
   });
   const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.85 });
   const rust = new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 0.75, metalness: 0.4 });
-  const L = 1.5;
-  const slats = [];
-  for (let i = 0; i < 3; i++) slats.push(box(L, 0.025, 0.1, 0, 0.42, -0.13 + i * 0.12));
-  for (let i = 0; i < 2; i++) slats.push(new THREE.BoxGeometry(L, 0.1, 0.022).rotateX(-0.2).translate(0, 0.58 + i * 0.13, 0.2 + i * 0.026));
-  const seat = new THREE.Mesh(mergeGeometries(slats), wood);
-  const legs = [];
-  for (const sx of [-0.62, 0.62]) {
-    legs.push(box(0.04, 0.4, 0.04, sx, 0.2, -0.13), box(0.04, 0.4, 0.04, sx, 0.2, 0.18));
-    legs.push(box(0.04, 0.03, 0.36, sx, 0.395, 0.02));
-    legs.push(new THREE.BoxGeometry(0.035, 0.36, 0.035).rotateX(-0.2).translate(sx, 0.6, 0.215));
-  }
-  const frame = new THREE.Mesh(mergeGeometries(legs), rust);
+  // Blender 製：鋳物の脇枠（反った背もたれ）と、角の丸い板
+  const seat = street.getObjectByName('bench_wood').clone(); seat.material = wood;
+  const frame = street.getObjectByName('bench_iron').clone(); frame.material = rust;
   for (const m of [seat, frame]) { m.castShadow = m.receiveShadow = true; g.add(m); }
   g.rotation.y = 0.04;
   scene.add(g);
@@ -462,8 +455,8 @@ export class Bus {
 
 export function createBusStop(scene, colliders, { street }) {
   createRoad(scene, colliders);
-  createSign(scene, colliders);
-  createBench(scene, colliders);
+  createSign(scene, colliders, street);
+  createBench(scene, colliders, street);
   const vm = createVendingMachine(scene, colliders, { street });
   // 東の踏み分け道（草原へ帰る）：草を薄く
   for (let x = 2.4; x <= 5.5; x += 0.2) stampGrass(x, BUS_PATH_Z + Math.sin(x * 1.3) * 0.08, 0.32, 0.2);

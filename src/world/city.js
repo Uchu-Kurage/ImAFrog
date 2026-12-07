@@ -347,7 +347,9 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
   }
 }
 
-function createBuildings(scene, colliders, rnd) {
+function createBuildings(scene, colliders, rnd, street) {
+  const acMat = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.7 });
+  const acGrill = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.5, metalness: 0.4 });
   const flicker = [];
   const walls = ['#3a3836', '#2f3236', '#45403a', '#38342f', '#2c2c30', '#4a4540'];
   const NEON = [['居酒屋', '#ff4a3a'], ['焼肉', '#ffb03a'], ['麻雀', '#5aff9a'], ['BAR', '#ff5ad2'], ['スナック', '#ff7fb0'], ['カラオケ', '#5ae0ff'], ['ホテル', '#b08aff'], ['酒', '#ff6a3a']];
@@ -395,6 +397,22 @@ function createBuildings(scene, colliders, rnd) {
           pl.position.set(sign.position.x, sign.position.y - sh * 0.3, fz - side * 0.7);
           scene.add(pl);
         }
+      }
+      // エアコンの室外機：壁の腕金の上や、歩道の壁ぎわに
+      if (Math.abs(cx) < 26 && rnd() < 0.55) {
+        const onWall = rnd() < 0.6;
+        const ay = onWall ? 3.3 + rnd() * 2.5 : WALK_Y;
+        const ax = cx + (rnd() - 0.5) * (w - 1.2);
+        for (const n of ['ac_unit', 'ac_grill']) {
+          const o = street.getObjectByName(n).clone();
+          o.material = n === 'ac_unit' ? acMat : acGrill;
+          o.position.set(ax, ay, fz - side * 0.15);
+          o.rotation.y = side > 0 ? 0 : Math.PI; // ファンを通りへ向ける
+          o.castShadow = o.receiveShadow = true;
+          scene.add(o);
+          if (n === 'ac_unit') colliders.push(o);
+        }
+        if (onWall) { const br = new THREE.Mesh(box(0.7, 0.03, 0.32, ax, ay - 0.015, fz - side * 0.16), new THREE.MeshStandardMaterial({ color: 0x2a2a2c, metalness: 0.5, roughness: 0.6 })); scene.add(br); colliders.push(br); }
       }
       si++;
       x += w;
@@ -667,7 +685,17 @@ export function createCity(scene, colliders, { low = false, street }) {
   const rnd = mulberry32(2024);
   createStreet(scene, colliders);
   const puddles = createPuddles(scene, low);
-  const flicker = createBuildings(scene, colliders, rnd);
+  const flicker = createBuildings(scene, colliders, rnd, street);
+  // 歩道にとめた自転車（ママチャリ）。少し傾けてスタンドで立っている
+  const bikeMat = new THREE.MeshStandardMaterial({ color: 0x3a3e44, roughness: 0.45, metalness: 0.6 });
+  for (const [bx, bz, yaw] of [[1.3, -2.55, 0.08], [2.05, -2.6, -0.05], [-3.6, 2.6, 3.1], [3.4, 2.62, 3.2]]) {
+    const b = street.getObjectByName('bike').clone();
+    b.material = bikeMat;
+    b.position.set(bx, WALK_Y, bz);
+    b.rotation.set(0, yaw, 0.07);
+    b.castShadow = true;
+    scene.add(b); colliders.push(b);
+  }
   const izakaya = createIzakaya(scene, colliders, street);
   createPoles(scene, colliders);
   const beacons = createSkyline(scene, rnd);

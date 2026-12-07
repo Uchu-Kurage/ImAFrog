@@ -57,7 +57,8 @@ def apply_mods(o):
 def box_bm(cx, cy, cz, sx, sy, sz):
     """ゲーム座標の中心と寸法で箱"""
     bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
+    bm.loops.layers.uv.new()
+    bmesh.ops.create_cube(bm, size=1.0, calc_uvs=True)
     for v in bm.verts:
         g = Vector((v.co.x * sx + cx, v.co.y * sy + cy, v.co.z * sz + cz))
         v.co = G(g.x, g.y, g.z)
@@ -298,15 +299,6 @@ for y, h in ((HH - 0.01, 0.06), (-HH + 0.01, 0.06)):
         x, yy, z = v.co
         v.co = G(x, y + z, yy)
     caps.append(new_obj('cap', cb))
-# 吊り手の輪
-tb = bmesh.new()
-bmesh.ops.create_circle(tb, cap_ends=False, segments=16, radius=0.035)
-for v in tb.verts:
-    x, y, z = v.co
-    v.co = G(x, HH + 0.07 + y, 0)
-ring = new_obj('ring', tb)
-sk = ring.modifiers.new('sk', 'SKIN')
-apply_mods(ring)
 bpy.ops.object.select_all(action='DESELECT')
 for o in caps:
     o.select_set(True)
@@ -316,7 +308,6 @@ cp = bpy.context.view_layer.objects.active
 cp.name = 'lantern_cap'
 cp.data.materials.clear(); cp.data.materials.append(M['cap'])
 bevel(cp, 0.01, segments=2)
-bpy.data.objects.remove(ring)
 
 # ================================================================ 自動販売機の外装
 VW, VH, VD = 1.0, 1.83, 0.7
@@ -390,6 +381,141 @@ loft('person_shoe', [(-0.42, 0.038, 0.05, 0.0), (-0.46, 0.045, 0.1, 0.04), (-0.4
 loft('person_upperarm', [(0.03, 0.06, 0.06, 0.0), (-0.08, 0.052, 0.055, 0.0), (-0.31, 0.04, 0.042, 0.0)], segs=12)
 loft('person_forearm', [(0.0, 0.04, 0.042, 0.0), (-0.1, 0.042, 0.04, 0.0), (-0.26, 0.03, 0.028, 0.0)], segs=12)
 loft('person_hand', [(-0.25, 0.026, 0.03, 0.0), (-0.3, 0.032, 0.045, 0.01), (-0.36, 0.022, 0.035, 0.015)], segs=10)
+
+# ================================================================ 曲線を管にする共通部
+def tube(name, pts, r, material, closed=False):
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = '3D'
+    cu.bevel_depth = r
+    cu.bevel_resolution = 3
+    cu.use_fill_caps = True
+    sp = cu.splines.new('POLY')
+    sp.points.add(len(pts) - 1)
+    for p, c in zip(sp.points, pts):
+        v = G(*c)
+        p.co = (v.x, v.y, v.z, 1)
+    sp.use_cyclic_u = closed
+    o = bpy.data.objects.new(name, cu)
+    scene.collection.objects.link(o)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.select_all(action='DESELECT')
+    o.select_set(True)
+    bpy.ops.object.convert(target='MESH')
+    o = bpy.context.view_layer.objects.active
+    o.data.materials.clear(); o.data.materials.append(material)
+    smooth_shade(o, 50)
+    return o
+
+
+def join(name, objs, material=None):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    o.name = name
+    if material:
+        o.data.materials.clear(); o.data.materials.append(material)
+    return o
+
+
+def arc(cx, cy, r, a0, a1, n, z=0.0):
+    return [(z, cy + math.sin(a0 + (a1 - a0) * t / n) * r, cx + math.cos(a0 + (a1 - a0) * t / n) * r) for t in range(n + 1)]
+
+
+# ================================================================ ベンチ：鋳物の脇枠（曲がった背もたれ）と、角の丸い板
+iron = mat('BenchIron', (0.2, 0.16, 0.12, 1), 0.7, 0.4)
+wood = mat('BenchWood', (0.45, 0.33, 0.22, 1), 0.85)
+frames = []
+for sx in (-0.62, 0.62):
+    # 前脚 → 座面の前 → 座面のうしろ → 背もたれ（ゆるく反って上へ）。うしろ脚は座面のうしろから床へ
+    seat = [(sx, 0.0, -0.17), (sx, 0.2, -0.18), (sx, 0.39, -0.2), (sx, 0.4, -0.05), (sx, 0.39, 0.15)]
+    back = [(sx, 0.39, 0.15), (sx, 0.5, 0.19), (sx, 0.65, 0.22), (sx, 0.8, 0.25), (sx, 0.88, 0.28)]
+    leg = [(sx, 0.39, 0.15), (sx, 0.2, 0.19), (sx, 0.0, 0.21)]
+    for k, pts in enumerate((seat, back, leg)):
+        frames.append(tube('bf', pts, 0.018, iron))
+    # 脚の先の小さな足
+    for z in (-0.17, 0.21):
+        frames.append(new_obj('foot', box_bm(sx, 0.008, z, 0.06, 0.016, 0.07), iron))
+join('bench_iron', frames, iron)
+slats = []
+for i in range(3):
+    o = new_obj('slat', box_bm(0, 0.415, -0.15 + i * 0.12, 1.55, 0.028, 0.1), wood)
+    bevel(o, 0.008, segments=2); slats.append(o)
+from mathutils import Matrix
+for y, z in ((0.58, 0.205), (0.72, 0.235)):
+    bm = box_bm(0, y, z, 1.55, 0.1, 0.024)
+    # 背もたれの板は脇枠に合わせてうしろへ傾ける（板の中心のまわりで回す）
+    c = G(0, y, z)
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=c, matrix=Matrix.Rotation(math.radians(-14), 3, 'X'))
+    o = new_obj('slat', bm, wood)
+    bevel(o, 0.008, segments=2)
+    slats.append(o)
+join('bench_wood', slats, wood)
+
+# ================================================================ バス停の標識の重し：回し引きのコンクリートとゴムの縁
+prof = [(0.0, 0.0), (0.27, 0.0), (0.275, 0.02), (0.27, 0.05), (0.25, 0.12), (0.22, 0.15), (0.06, 0.17), (0.04, 0.2), (0.0, 0.2)]
+bm = bmesh.new()
+segs = 40
+rings = []
+for (r, y) in prof:
+    rings.append([bm.verts.new(G(math.cos(i / segs * math.tau) * r, y, math.sin(i / segs * math.tau) * r)) for i in range(segs)])
+for j in range(len(rings) - 1):
+    for i in range(segs):
+        bm.faces.new((rings[j][i], rings[j][(i + 1) % segs], rings[j + 1][(i + 1) % segs], rings[j + 1][i]))
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+base = new_obj('sign_base', bm, mat('Concrete', (0.55, 0.53, 0.5, 1), 0.9))
+smooth_shade(base, 30)
+rub = bmesh.new()
+bmesh.ops.create_cone(rub, cap_ends=True, segments=40, radius1=0.285, radius2=0.285, depth=0.035)
+for v in rub.verts:
+    x, y, z = v.co
+    v.co = G(x, 0.0175 + z, y)
+new_obj('sign_rubber', rub, mat('Rubber', (0.04, 0.04, 0.04, 1), 0.8))
+
+# ================================================================ エアコンの室外機（夜の街の壁）：前面のファンの格子と横のフィン
+ac = mat('AcUnit', (0.72, 0.7, 0.64, 1), 0.6)
+grill = mat('AcGrill', (0.1, 0.1, 0.1, 1), 0.5, 0.3)
+unit = new_obj('ac_unit', box_bm(0, 0.3, 0, 0.8, 0.6, 0.28), ac)
+boolean(unit, cutter_cyl('fanhole', -0.1, 0.3, -0.14, 0.22, 0.06))
+bevel(unit, 0.012, segments=2)
+rings = []
+for r in (0.07, 0.13, 0.19, 0.215):
+    rings.append(tube('gr', [(-0.1 + math.cos(k / 32 * math.tau) * r, 0.3 + math.sin(k / 32 * math.tau) * r, -0.13) for k in range(32)], 0.005, grill, closed=True))
+for k in range(4):
+    a = k / 4 * math.pi
+    rings.append(new_obj('bar', box_bm(-0.1, 0.3, -0.13, 0.44 * abs(math.cos(a)) + 0.008, 0.44 * abs(math.sin(a)) + 0.008, 0.008)))
+for k in range(9):
+    rings.append(new_obj('fin', box_bm(0.4, 0.06 + k * 0.06, 0, 0.012, 0.012, 0.26)))
+fan = new_obj('fan', box_bm(-0.1, 0.3, -0.08, 0.36, 0.36, 0.01))
+rings.append(fan)
+join('ac_grill', rings, grill)
+
+# ================================================================ 自転車（ママチャリ）：車輪、フレーム、かご、サドル、ハンドル
+bike = mat('Bike', (0.15, 0.16, 0.18, 1), 0.4, 0.6)
+parts = []
+for x in (-0.52, 0.52):
+    parts.append(tube('tire', [(x + math.cos(k / 40 * math.tau) * 0.32, 0.33 + math.sin(k / 40 * math.tau) * 0.32, 0) for k in range(40)], 0.022, bike, closed=True))
+    for k in range(12):
+        a = k / 12 * math.tau
+        parts.append(tube('spoke', [(x, 0.33, 0), (x + math.cos(a) * 0.31, 0.33 + math.sin(a) * 0.31, 0)], 0.003, bike))
+# フレーム（低いまたぎのママチャリ）
+parts.append(tube('frame', [(-0.52, 0.33, 0), (-0.42, 0.75, 0), (-0.3, 0.42, 0), (0.0, 0.3, 0), (0.14, 0.62, 0)], 0.018, bike))
+parts.append(tube('stay', [(0.0, 0.3, 0), (0.52, 0.33, 0), (0.14, 0.62, 0)], 0.012, bike))
+parts.append(tube('fork', [(-0.52, 0.33, 0), (-0.45, 0.85, 0), (-0.43, 0.95, 0)], 0.014, bike))
+parts.append(tube('bar', [(-0.33, 0.98, -0.28), (-0.43, 0.95, -0.2), (-0.43, 0.95, 0.2), (-0.33, 0.98, 0.28)], 0.012, bike))
+parts.append(tube('post', [(0.14, 0.62, 0), (0.17, 0.82, 0)], 0.013, bike))
+parts.append(new_obj('saddle', box_bm(0.19, 0.85, 0, 0.26, 0.06, 0.16), bike))
+# 前かご（底と4枚の側面の薄い板。中は空いている）
+for (cx, cy, cz, sx, sy, sz) in ((-0.62, 0.75, 0, 0.3, 0.01, 0.36), (-0.77, 0.86, 0, 0.01, 0.23, 0.36), (-0.47, 0.86, 0, 0.01, 0.23, 0.36),
+                                  (-0.62, 0.86, -0.18, 0.3, 0.23, 0.01), (-0.62, 0.86, 0.18, 0.3, 0.23, 0.01)):
+    parts.append(new_obj('basket', box_bm(cx, cy, cz, sx, sy, sz), bike))
+# 泥よけ
+parts.append(tube('guard', [(0.52 + math.cos(a) * 0.37, 0.33 + math.sin(a) * 0.37, 0) for a in (0.2, 0.7, 1.2, 1.7, 2.2, 2.6)], 0.02, bike))
+b = join('bike', parts, bike)
+smooth_shade(b, 40)
 
 # ================================================================ 書き出し
 for o in scene.objects:
