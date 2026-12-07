@@ -568,24 +568,15 @@ function createSkyline(scene, rnd) {
 }
 
 // --- 行き交う人影：黒いシルエットが歩いて通り過ぎる ---
-// 人の形：肩幅のある上着、首と頭、ひざで曲がる脚、ひじで曲がる腕（どれも黒いシルエット）
-function limb(r, len, mat) {
-  return new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 3, 8).translate(0, -(len / 2 + r * 0.6), 0), mat);
-}
-
+// 人の形（Blender 製の部品）：上着か丈の長いコート、首と頭、長い髪の人も。ひざで曲がる脚、ひじで曲がる腕
 class People {
-  constructor(scene, rnd, sfx) {
+  constructor(scene, rnd, sfx, street) {
     this.sfx = sfx;
     this.list = [];
     const mats = [0x0b0b0e, 0x121014, 0x0e1012, 0x15110e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 }));
-    const torsoGeo = mergeGeometries([
-      new THREE.CylinderGeometry(0.19, 0.165, 0.62, 12).scale(1, 1, 0.62).translate(0, 1.2, 0), // 上着
-      new THREE.CapsuleGeometry(0.075, 0.3, 3, 8).rotateZ(Math.PI / 2).scale(1, 1, 0.75).translate(0, 1.47, 0), // 肩
-      new THREE.CylinderGeometry(0.16, 0.15, 0.16, 12).scale(1, 1, 0.7).translate(0, 0.9, 0), // 腰
-      new THREE.CylinderGeometry(0.048, 0.055, 0.1, 8).translate(0, 1.57, 0), // 首
-      new THREE.SphereGeometry(0.105, 14, 10).scale(0.92, 1.1, 1).translate(0, 1.68, 0.01), // 頭
-    ]);
-    const capGeo = mergeGeometries([new THREE.SphereGeometry(0.11, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.71, 0.01), new THREE.CylinderGeometry(0.11, 0.11, 0.012, 12).scale(1, 1, 1.3).translate(0, 1.71, 0.06)]);
+    const geo = (n) => street.getObjectByName(n).geometry;
+    const G = Object.fromEntries(['torso', 'coat', 'head', 'hair', 'thigh', 'shin', 'shoe', 'upperarm', 'forearm', 'hand'].map((n) => [n, geo('person_' + n)]));
+    const capGeo = mergeGeometries([new THREE.SphereGeometry(0.1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.73, -0.005), new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12).scale(1, 1, 1.3).translate(0, 1.73, 0.05)]);
     const umbGeo = mergeGeometries([
       new THREE.CylinderGeometry(0.012, 0.012, 0.9, 6).translate(0, -0.45, 0),
       new THREE.ConeGeometry(0.05, 0.6, 8).translate(0, -0.6, 0),
@@ -596,27 +587,26 @@ class People {
       const mat = mats[i % mats.length];
       const g = new THREE.Group();
       const s = 0.9 + rnd() * 0.15;
-      g.add(new THREE.Mesh(torsoGeo, mat));
-      if (rnd() < 0.3) g.add(new THREE.Mesh(capGeo, mat));
+      const M = (n) => new THREE.Mesh(G[n], mat);
+      g.add(M(rnd() < 0.35 ? 'coat' : 'torso'), M('head'));
+      const look = rnd();
+      if (look < 0.25) g.add(M('hair')); else if (look < 0.5) g.add(new THREE.Mesh(capGeo, mat));
       // 脚：もも（腰から）→ すね（ひざから）→ 靴
       const legs = [-1, 1].map((k) => {
         const hip = new THREE.Group(); hip.position.set(k * 0.09, 0.9, 0);
-        hip.add(limb(0.072, 0.32, mat));
-        const knee = new THREE.Group(); knee.position.y = -0.44;
-        knee.add(limb(0.058, 0.34, mat));
-        const foot = new THREE.Mesh(box(0.09, 0.06, 0.24, 0, -0.47, 0.05), mat);
-        knee.add(foot);
+        hip.add(M('thigh'));
+        const knee = new THREE.Group(); knee.position.y = -0.43;
+        knee.add(M('shin'), M('shoe'));
         hip.add(knee);
         g.add(hip);
         return { hip, knee };
       });
-      // 腕：上腕（肩から）→ 前腕（ひじから）
+      // 腕：上腕（肩から）→ 前腕と手（ひじから）
       const arms = [-1, 1].map((k) => {
-        const sh = new THREE.Group(); sh.position.set(k * 0.24, 1.46, 0);
-        sh.add(limb(0.05, 0.22, mat));
+        const sh = new THREE.Group(); sh.position.set(k * 0.22, 1.45, 0);
+        sh.add(M('upperarm'));
         const el = new THREE.Group(); el.position.y = -0.31;
-        el.add(limb(0.044, 0.2, mat));
-        el.add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6).translate(0, -0.3, 0), mat));
+        el.add(M('forearm'), M('hand'));
         sh.add(el);
         g.add(sh);
         return { sh, el };
@@ -690,7 +680,7 @@ export function createCity(scene, colliders, { low = false, street }) {
     rocks: [],
     // 虫（蛾）の集まる灯り
     lights: [new THREE.Vector3(IZAKAYA.x0 + 0.35, 2.45, CITY.front - 0.32), new THREE.Vector3(IZAKAYA.x1 - 0.35, 2.45, CITY.front - 0.32), new THREE.Vector3(-0.7, 1.4, -(CITY.front - 1.0))],
-    startPeople: (sfx) => { people = new People(scene, rnd, sfx); },
+    startPeople: (sfx) => { people = new People(scene, rnd, sfx, street); },
     get people() { return people; },
     update(dt, frog) {
       t += dt;
