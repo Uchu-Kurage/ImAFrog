@@ -521,27 +521,55 @@ function createIzakaya(scene, colliders, street) {
 }
 
 // --- 電柱と電線 ---
-function createPoles(scene, colliders) {
-  const conc = new THREE.MeshStandardMaterial({ color: 0x5e5e60, roughness: 0.8 });
+function createPoles(scene, colliders, street) {
+  const M = {
+    pole_concrete: new THREE.MeshStandardMaterial({ color: 0x5e5e60, roughness: 0.85 }),
+    pole_steel: new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.6, metalness: 0.5 }),
+    pole_insulator: new THREE.MeshStandardMaterial({ color: 0xb8b8b2, roughness: 0.25 }),
+    pole_transformer: new THREE.MeshStandardMaterial({ color: 0x5a5e62, roughness: 0.5, metalness: 0.3 }),
+    pole_lamp: new THREE.MeshStandardMaterial({ color: 0xe8eef0, emissive: 0xdfeeff, emissiveIntensity: 1.2, roughness: 0.3 }),
+  };
   const dark = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6 });
+  // Blender 製の電柱（tools/build_street.py）。街灯の腕は通りの中央へ向ける
+  const poles = [[-18, -1], [-7, 1], [6.5, -1], [17, 1]];
   const tops = [];
-  for (const [x, s] of [[-7, 1], [6.5, -1], [-18, -1], [17, 1]]) {
+  for (const [x, s] of poles) {
     const z = s * (CITY.front - 0.35);
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 9, 14).translate(x, 4.5, z), conc);
-    const arm = new THREE.Mesh(box(0.08, 0.08, 1.4, x, 8.2, z - s * 0.4), dark);
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.6, 12).translate(x + 0.25, 7.2, z), new THREE.MeshStandardMaterial({ color: 0x6a6e72, roughness: 0.5, metalness: 0.3 }));
-    for (const m of [p, arm, tr]) { m.castShadow = true; scene.add(m); }
-    colliders.push(p);
-    tops.push(new THREE.Vector3(x, 8.2, z - s * 0.4), new THREE.Vector3(x, 8.2, z - s * 1.0));
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = s > 0 ? 0 : Math.PI;
+    for (const [n, m] of Object.entries(M)) {
+      const o = street.getObjectByName(n).clone();
+      o.material = m;
+      o.castShadow = n !== 'pole_lamp';
+      g.add(o);
+    }
+    scene.add(g);
+    g.updateMatrixWorld(true);
+    colliders.push(g.children[0], g.children[1]);
+    // 街灯：白い明かりが歩道と路面を照らす（近い2本だけ）
+    if (Math.abs(x) < 10) {
+      const l = new THREE.PointLight(0xe4eeff, 2.2, 9, 1.5);
+      l.position.copy(new THREE.Vector3(0, 6.3, -1.45).applyMatrix4(g.matrixWorld));
+      scene.add(l);
+    }
+    // 碍子の上（電線をかける所）：上の腕金の3つ
+    tops.push([-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(g.matrixWorld)));
   }
-  // 電線：電柱どうしを結び、通りの上をたるんで横切る
+  // 電線：となりの電柱の碍子どうしをたるませて結ぶ（通りをななめに横切る）
   const wires = [];
   const sag = (a, b, s) => {
     const pts = Array.from({ length: 21 }, (_, i) => { const t = i / 20; return a.clone().lerp(b, t).add(new THREE.Vector3(0, -s * 4 * t * (1 - t), 0)); });
     wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.012, 4));
   };
-  for (let i = 0; i + 2 < tops.length; i += 2) { sag(tops[i], tops[i + 2], 0.8); sag(tops[i + 1], tops[i + 3], 0.9); sag(tops[i], tops[i + 3], 1.1); }
-  sag(tops[0], tops[2].clone().add(new THREE.Vector3(0, -1, 0)), 1.4);
+  for (let k = 0; k + 1 < tops.length; k++) {
+    // 電柱の向きが逆（反対側の歩道）なら、碍子の並びも逆になるので入れ替えて結ぶ
+    const a = tops[k], b = poles[k][1] === poles[k + 1][1] ? tops[k + 1] : [...tops[k + 1]].reverse();
+    a.forEach((p, i) => sag(p, b[i], 0.7 + i * 0.15));
+  }
+  // 建物へ引きこむ線
+  sag(tops[1][0], new THREE.Vector3(-5, 6.5, CITY.front), 0.5);
+  sag(tops[2][2], new THREE.Vector3(4.5, 6.2, -CITY.front), 0.5);
   scene.add(new THREE.Mesh(mergeGeometries(wires), dark));
 }
 
@@ -591,7 +619,18 @@ class People {
   constructor(scene, rnd, sfx, street) {
     this.sfx = sfx;
     this.list = [];
-    const mats = [0x0b0b0e, 0x121014, 0x0e1012, 0x15110e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 }));
+    // 黒いシルエットの輪郭だけが、ネオンや店の灯りでうっすら色づく（リムライト）
+    const rims = [0x5a2440, 0x1e3e5a, 0x5a3a1e, 0x3a1e5a];
+    const mats = [0x0b0b0e, 0x121014, 0x0e1012, 0x15110e].map((c, i) => {
+      const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 });
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uRim = { value: new THREE.Color(rims[i]) };
+        sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          totalEmissiveRadiance += uRim * pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);`);
+      };
+      m.customProgramCacheKey = () => 'person-rim';
+      return m;
+    });
     const geo = (n) => street.getObjectByName(n).geometry;
     const G = Object.fromEntries(['torso', 'coat', 'head', 'hair', 'thigh', 'shin', 'shoe', 'upperarm', 'forearm', 'hand'].map((n) => [n, geo('person_' + n)]));
     const capGeo = mergeGeometries([new THREE.SphereGeometry(0.1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.73, -0.005), new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12).scale(1, 1, 1.3).translate(0, 1.73, 0.05)]);
@@ -692,12 +731,21 @@ export function createCity(scene, colliders, { low = false, street }) {
     const b = street.getObjectByName('bike').clone();
     b.material = bikeMat;
     b.position.set(bx, WALK_Y, bz);
-    b.rotation.set(0, yaw, 0.07);
+    b.rotation.set(0.07, yaw, 0, 'YXZ'); // 車体の長さの軸まわりに横へ傾ける（スタンドで立つ）
     b.castShadow = true;
-    scene.add(b); colliders.push(b);
+    scene.add(b);
+    // 当たり判定は単純な形に：車輪は薄い円盤（スポークの間をすり抜けず、車輪の面を登れる）、サドルと前かごは箱
+    const col = new THREE.Group();
+    for (const wx of [-0.52, 0.52]) col.add(new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 24).rotateX(Math.PI / 2).translate(wx, 0.33, 0)));
+    col.add(new THREE.Mesh(box(0.26, 0.06, 0.16, 0.19, 0.85, 0)), new THREE.Mesh(box(0.3, 0.24, 0.36, -0.62, 0.86, 0)));
+    col.position.copy(b.position); col.rotation.copy(b.rotation);
+    col.visible = false;
+    scene.add(col);
+    col.updateMatrixWorld(true);
+    colliders.push(...col.children);
   }
   const izakaya = createIzakaya(scene, colliders, street);
-  createPoles(scene, colliders);
+  createPoles(scene, colliders, street);
   const beacons = createSkyline(scene, rnd);
   // 自動販売機（居酒屋の向かい）
   createVendingMachine(scene, colliders, { x: -1.2, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 1.0, street });

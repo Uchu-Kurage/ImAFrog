@@ -260,6 +260,14 @@ const scenarios = {
       for (let i = 0; i < 80; i++) { g.rig.yaw = Math.PI; g.rig.pitch = 0.3; maxY = Math.max(maxY, F.pos.y); await new Promise((r) => setTimeout(r, 100)); }
       F.input.keys.delete('KeyW');
       out.wallClimbY = +maxY.toFixed(2);
+      // 歩道の自転車：後輪の面を登れるか（スポークの間をすり抜けないか）
+      F.respawn(1.85, -1.9, { x: 0, y: 0, z: -1 }, 0.14);
+      await new Promise((r) => setTimeout(r, 600));
+      F.input.keys.add('KeyW');
+      let bikeY = 0;
+      for (let i = 0; i < 60; i++) { g.rig.yaw = 0; g.rig.pitch = 0.3; bikeY = Math.max(bikeY, F.pos.z > -2.75 ? F.pos.y : 0); await new Promise((r) => setTimeout(r, 100)); }
+      F.input.keys.delete('KeyW');
+      out.bikeClimbY = +bikeY.toFixed(2);
       return out;
     });
     await shot(page, 'city-climb');

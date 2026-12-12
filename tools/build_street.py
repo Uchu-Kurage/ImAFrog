@@ -517,6 +517,66 @@ parts.append(tube('guard', [(0.52 + math.cos(a) * 0.37, 0.33 + math.sin(a) * 0.3
 b = join('bike', parts, bike)
 smooth_shade(b, 40)
 
+# ================================================================ 電柱：先細りのコンクリート、足場ボルト、腕金と碍子、変圧器、街灯の腕
+# 原点は根元。腕金はゲームの z 方向（通りを横切る向き）、街灯の腕は -z（通りの中央）へ
+PH = 10.0
+bm = bmesh.new()
+bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=0.17, radius2=0.12, depth=PH)
+for v in bm.verts:
+    x, y, z = v.co
+    v.co = G(x, PH / 2 + z, y)
+pole = new_obj('pole_concrete', bm, mat('PoleConcrete', (0.5, 0.5, 0.49, 1), 0.85))
+smooth_shade(pole, 40)
+steel = mat('PoleSteel', (0.18, 0.18, 0.19, 1), 0.6, 0.5)
+sp = []
+# 足場ボルト（2.4m から、左右交互に）
+for k in range(14):
+    y = 2.4 + k * 0.42
+    a = (k % 2) * math.pi + math.pi / 2
+    r = 0.17 - 0.05 * y / PH
+    sp.append(tube('bolt', [(math.cos(a) * r, y, math.sin(a) * r), (math.cos(a) * (r + 0.2), y, math.sin(a) * (r + 0.2))], 0.012, steel))
+# 腕金（2本）と、その支え
+for y in (9.3, 8.6):
+    sp.append(new_obj('arm', box_bm(0, y, 0, 0.07, 0.07, 1.9), steel))
+    for sz in (-1, 1):
+        sp.append(tube('brace', [(0, y - 0.45, 0), (0, y - 0.03, sz * 0.6)], 0.012, steel))
+# 変圧器の台
+sp.append(new_obj('tbrk', box_bm(0.3, 7.15, 0, 0.5, 0.06, 0.12), steel))
+# 街灯の腕：電柱から通りの中央へ、ゆるく弧を描いて
+sp.append(tube('larm', [(0, 6.1, 0), (0, 6.35, -0.4), (0, 6.5, -0.9), (0, 6.52, -1.35)], 0.03, steel))
+join('pole_steel', sp, steel)
+smooth_shade(bpy.data.objects['pole_steel'], 40)
+# 碍子（白い陶器を3段重ね）
+ins = []
+for y in (9.3, 8.6):
+    for z in (-0.75, 0.0, 0.75):
+        for k in range(3):
+            cb = bmesh.new()
+            bmesh.ops.create_cone(cb, cap_ends=True, segments=14, radius1=0.055, radius2=0.035, depth=0.045)
+            for v in cb.verts:
+                x, yy, zz = v.co
+                v.co = G(x, y + 0.06 + k * 0.045 + zz, z + yy)
+            ins.append(new_obj('ins', cb))
+join('pole_insulator', ins, mat('Porcelain', (0.85, 0.85, 0.82, 1), 0.2))
+smooth_shade(bpy.data.objects['pole_insulator'], 50)
+# 変圧器：円筒に放熱のひだ
+tb = bmesh.new()
+bmesh.ops.create_cone(tb, cap_ends=True, segments=28, radius1=0.24, radius2=0.24, depth=0.8)
+for v in tb.verts:
+    x, y, z = v.co
+    v.co = G(0.36 + x, 7.6 + z, y)
+tr = new_obj('pole_transformer', tb, mat('Transformer', (0.45, 0.47, 0.48, 1), 0.5, 0.3))
+for k in range(10):
+    a = k / 10 * math.tau
+    fin = new_obj('fin', box_bm(0.36 + math.cos(a) * 0.26, 7.55, math.sin(a) * 0.26, 0.03, 0.6, 0.03))
+    boolean(tr, fin, 'UNION')
+lid = new_obj('lid', box_bm(0.36, 8.02, 0, 0.36, 0.05, 0.36))
+boolean(tr, lid, 'UNION')
+smooth_shade(tr, 40)
+# 街灯の頭（下に光る面）
+lh = new_obj('pole_lamp', box_bm(0, 6.48, -1.45, 0.16, 0.08, 0.36), mat('StreetLamp', (0.9, 0.9, 0.85, 1), 0.3))
+bevel(lh, 0.02, segments=2)
+
 # ================================================================ 書き出し
 for o in scene.objects:
     o.select_set(True)
