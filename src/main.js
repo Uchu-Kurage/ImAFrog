@@ -47,6 +47,7 @@ async function progress(p, text) {
 }
 
 async function init() {
+  let skyDome = null;
   // マップ：池（はじまり）→ 草原（真夏の晴天）→ バス停（夕方）→ バスで夜の街へ
   const MAP = ['meadow', 'busstop', 'city'].includes(params.get('map')) ? params.get('map') : 'pond';
   const OPEN = MAP !== 'pond';
@@ -93,7 +94,7 @@ async function init() {
   // 草原の見える空はグラデーションの青空ドームに差し替える（物理空は明るすぎて白とびするため。環境光は物理空のまま）
   if (IS_MEADOW) {
     sky.visible = false;
-    const dome = new THREE.Mesh(
+    const dome = skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(1200, 24, 12),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false,
@@ -574,9 +575,44 @@ async function init() {
   let last = performance.now();
   let dripTimer = 1;
   const lightOffset = SUN_DIR.clone().multiplyScalar(70);
+  // 夕方のバス停：遊んでいるうちに日が沈んでいく（約4分）。空・日差し・霞みの色を、沈んだあとの色へ
+  const dusk = DUSK ? {
+    u: 0,
+    sun0: sun.color.clone(), sun1: new THREE.Color(0xff5a3a),
+    hz0: skyDome.material.uniforms.uHorizon.value.clone(), hz1: new THREE.Color(0.42, 0.27, 0.33),
+    zn0: skyDome.material.uniforms.uZenith.value.clone(), zn1: new THREE.Color(0.02, 0.032, 0.085),
+    ha0: skyDome.material.uniforms.uHalo.value.clone(), ha1: new THREE.Color(0.55, 0.3, 0.25),
+    hemi0: hemi.color.clone(), hemi1: new THREE.Color(0x56649a),
+    fog0: scene.fog.color.clone(), fog1: new THREE.Color(0x3a3448),
+    clouds: scene.children.filter((o) => o.isSprite), cloud0: null, cloud1: new THREE.Color(0x6a5e66),
+  } : null;
+  if (dusk) dusk.cloud0 = dusk.clouds[0]?.material.color.clone();
   const texel = (SH * 2) / sun.shadow.mapSize.x;
   const lightBasis = new THREE.Matrix4().lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
+  const updateDusk = (dt) => {
+    dusk.u = Math.min(1, dusk.u + dt / 240);
+    const u = dusk.u, e = u * u * (3 - 2 * u);
+    SUN_DIR.set(-0.8, 0.12 - 0.16 * e, -0.58).normalize();
+    lightOffset.copy(SUN_DIR).multiplyScalar(70);
+    lightBasis.lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
+    lightInv.copy(lightBasis).invert();
+    sun.intensity = 3.4 * (1 - THREE.MathUtils.smoothstep(u, 0.2, 0.75)) + 0.05;
+    sun.color.lerpColors(dusk.sun0, dusk.sun1, e);
+    const U = skyDome.material.uniforms;
+    U.uHorizon.value.lerpColors(dusk.hz0, dusk.hz1, e);
+    U.uZenith.value.lerpColors(dusk.zn0, dusk.zn1, e);
+    U.uHalo.value.lerpColors(dusk.ha0, dusk.ha1, e);
+    hemi.intensity = 1.6 - 0.95 * e;
+    hemi.color.lerpColors(dusk.hemi0, dusk.hemi1, e);
+    scene.fog.color.lerpColors(dusk.fog0, dusk.fog1, e);
+    renderer.toneMappingExposure = 0.95 + 0.15 * e;
+    // 入道雲も夕日が当たらなくなり、暮れ色に沈む
+    for (const c of dusk.clouds) c.material.color.lerpColors(dusk.cloud0, dusk.cloud1, THREE.MathUtils.smoothstep(u, 0.25, 0.85));
+    busStop.setEvening(u);
+  };
   const lightInv = lightBasis.clone().invert();
+  if (dusk) busStop.setEvening(0);
+  window.__game.dusk = dusk;
   const tmp = new THREE.Vector3(), grassCenter = new THREE.Vector3(), down = new THREE.Vector3();
   const blobQ = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
 
@@ -590,10 +626,15 @@ async function init() {
       if (intro) updateIntro(dt);
       else rig.input(input.mouseDX, input.mouseDY, input.wheel);
       if (bus) bus.update(dt); // バスを先に動かし、貼りついたカエルを運ぶ
-      // 夕方のバス停：森の方からときどきヒグラシ
+      // 夕方のバス停：日が沈んでいく。森の方からヒグラシ、暮れきるとコオロギ
       if (DUSK) {
+        updateDusk(dt);
         higuT -= dt;
-        if (higuT <= 0) { sfx.higurashi((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 0.4); higuT = 6 + Math.random() * 10; }
+        if (higuT <= 0) {
+          if (dusk.u < 0.6) sfx.higurashi((Math.random() - 0.5) * 1.2, (0.6 + Math.random() * 0.4) * (1 - dusk.u));
+          if (dusk.u > 0.4) sfx.cricket((Math.random() - 0.5) * 1.4, Math.min(1, (dusk.u - 0.4) * 2.5));
+          higuT = (dusk.u > 0.6 ? 2 : 6) + Math.random() * (dusk.u > 0.6 ? 3 : 10);
+        }
       }
       if (city) {
         // 居酒屋の戸に近いほど、中の話し声が聞こえる

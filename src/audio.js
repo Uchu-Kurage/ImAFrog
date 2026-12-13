@@ -212,6 +212,27 @@ export class Sfx {
     this.rainNode.gain.setTargetAtTime(0.12 * level, c.currentTime, 0.5);
   }
 
+  // コオロギ：リリリ、と細かく震える高い音（日が暮れてから）
+  cricket(pan = 0, level = 1) {
+    if (!this.ok) return;
+    const c = this.ctx, t0 = c.currentTime;
+    const p = c.createStereoPanner ? c.createStereoPanner() : null;
+    const out = c.createGain(); out.gain.value = 0.035 * level;
+    if (p) { p.pan.value = pan; out.connect(p).connect(this.master); } else out.connect(this.master);
+    for (let r = 0; r < 4; r++) {
+      const t = t0 + r * 0.42;
+      const osc = c.createOscillator(); osc.type = 'sine'; osc.frequency.value = 4600 + Math.random() * 200;
+      const am = c.createGain(); am.gain.value = 0;
+      const lfo = c.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 32;
+      const lg = c.createGain(); lg.gain.value = 0.5;
+      const env = c.createGain();
+      this.env(env, t, 0.01, 1, 0.22);
+      lfo.connect(lg).connect(am.gain);
+      osc.connect(am).connect(env).connect(out);
+      osc.start(t); lfo.start(t); osc.stop(t + 0.25); lfo.stop(t + 0.25);
+    }
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

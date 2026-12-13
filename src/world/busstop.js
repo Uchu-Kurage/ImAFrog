@@ -285,7 +285,7 @@ export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y =
   scene.add(light);
   // レバーの上（ワールド座標）：幼なじみとは別の、アマガエルの居場所
   const top = new THREE.Vector3(leverX, leverY + 0.011, fz - 0.02).applyMatrix4(g.matrixWorld);
-  return { leverTop: top };
+  return { leverTop: top, front };
 }
 
 // --- バス：遠くから来て停まり、ドアを開けて待ち、また走り去る ---
@@ -465,6 +465,8 @@ function createRoadside(scene, colliders, street) {
   };
   const zP = ROAD_FAR - 0.7;
   const tops = [];
+  // 日が沈むと点く街灯（バス停のそばの1本だけ光を落とす）
+  const lampLight = new THREE.PointLight(0xe4eeff, 0, 26, 1.2);
   for (let x = -135; x <= 135; x += 30) {
     const g = new THREE.Group();
     g.position.set(x + 7, 0.04, zP);
@@ -477,6 +479,7 @@ function createRoadside(scene, colliders, street) {
     }
     scene.add(g);
     g.updateMatrixWorld(true);
+    if (x + 7 === 7) { lampLight.position.copy(new THREE.Vector3(0, 6.3, -1.45).applyMatrix4(g.matrixWorld)); scene.add(lampLight); }
     tops.push([-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(g.matrixWorld)));
   }
   const wires = [];
@@ -518,11 +521,12 @@ function createRoadside(scene, colliders, street) {
   scene.add(mg);
   mg.updateMatrixWorld(true);
   colliders.push(post);
+  return { lampMat: M.pole_lamp, lampLight };
 }
 
 export function createBusStop(scene, colliders, { street }) {
   createRoad(scene, colliders);
-  createRoadside(scene, colliders, street);
+  const roadside = createRoadside(scene, colliders, street);
   createSign(scene, colliders, street);
   createBench(scene, colliders, street);
   const vm = createVendingMachine(scene, colliders, { street });
@@ -546,6 +550,14 @@ export function createBusStop(scene, colliders, { street }) {
   return {
     vm,
     rocks,
+    // 日の暮れ具合 u（0..1）：自販機の灯りが強まり、街灯が点く
+    setEvening(u) {
+      vm.front.emissiveIntensity = 0.5 + 0.6 * u;
+      const on = THREE.MathUtils.smoothstep(u, 0.5, 0.62);
+      roadside.lampMat.emissive.set(0xdfeeff);
+      roadside.lampMat.emissiveIntensity = 1.4 * on;
+      roadside.lampLight.intensity = 9.0 * on;
+    },
     makeBus: (world, sfx) => new Bus(scene, world, sfx, { street }),
   };
 }
