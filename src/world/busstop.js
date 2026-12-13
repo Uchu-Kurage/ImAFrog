@@ -465,7 +465,7 @@ function createRoadside(scene, colliders, street) {
   };
   const zP = ROAD_FAR - 0.7;
   const tops = [];
-  // 日が沈むと点く街灯（バス停のそばの1本だけ光を落とす）
+  // 日が沈むと点く街灯（バス停にいちばん近い x = -8 の1本だけ光を落とす）
   const lampLight = new THREE.PointLight(0xe4eeff, 0, 26, 1.2);
   for (let x = -135; x <= 135; x += 30) {
     const g = new THREE.Group();
@@ -479,7 +479,7 @@ function createRoadside(scene, colliders, street) {
     }
     scene.add(g);
     g.updateMatrixWorld(true);
-    if (x + 7 === 7) { lampLight.position.copy(new THREE.Vector3(0, 6.3, -1.45).applyMatrix4(g.matrixWorld)); scene.add(lampLight); }
+    if (x === -15) { lampLight.position.copy(new THREE.Vector3(0, 6.3, -1.45).applyMatrix4(g.matrixWorld)); scene.add(lampLight); }
     tops.push([-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(g.matrixWorld)));
   }
   const wires = [];
