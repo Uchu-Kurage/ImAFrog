@@ -731,7 +731,7 @@ class People {
     ]);
     // 歩く筋：歩道（両側）と、車の来ない間の車道
     const lanes = [-2.0, -1.8, 1.85, 2.05, -0.7, 0.8]; // 立て看板（歩道の外寄り）を避ける
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 11; i++) {
       const mat = mats[i % mats.length];
       const g = new THREE.Group();
       const s = 0.9 + rnd() * 0.15;
@@ -770,21 +770,65 @@ class People {
       // 歩道の上なら少し高く
       const y = Math.abs(lane) > RW ? WALK_Y : 0;
       // 通りの外から歩いてくる
-      this.list.push({ g, legs, arms, dir, z: lane + (rnd() - 0.5) * 0.2, y, x: -dir * (14 + rnd() * 18), v: 1.0 + rnd() * 0.5, ph: rnd() * 6, wait: 0, stepPrev: 0 });
+      const z = lane + (rnd() - 0.5) * 0.2;
+      const p = { g, legs, arms, dir, z, lane: z, y, x: -dir * (14 + rnd() * 18), v: 1.0 + rnd() * 0.5, ph: rnd() * 6, wait: 0, stepPrev: 0, mode: 'walk', heading: 0, t: 0 };
+      // 最後の二人は、向かいの歩道の自販機の先で立ち話
+      if (i >= 9) Object.assign(p, { mode: 'idle', x: i === 9 ? -4.3 : -3.62, z: -2.15, y: WALK_Y, heading: i === 9 ? Math.PI / 2 : -Math.PI / 2 });
+      this.list.push(p);
     }
   }
 
   update(dt, frog) {
+    const DOOR = (IZAKAYA.x0 + IZAKAYA.x1) / 2;
     for (const p of this.list) {
-      // 店の前でふと立ち止まる人も
-      if (p.wait > 0) { p.wait -= dt; } else {
-        p.x += p.dir * p.v * dt;
-        if (Math.abs(p.x) > 32) { p.x = -p.dir * 32; p.wait = 2 + Math.random() * 8; }
-        if (Math.random() < dt * 0.02 && Math.abs(p.x) < 8) p.wait = 1.5 + Math.random() * 3;
-        p.ph += dt * p.v * 5.2;
+      let moving = false;
+      if (p.mode === 'idle') {
+        // 立ち話：ほとんど動かず、ときどき手ぶりをまじえて、体を少しゆらす
+        p.t += dt;
+        p.arms.forEach((a, k) => {
+          a.sh.rotation.x = -0.05 - (k ? 0.5 : 0) * Math.pow(Math.max(0, Math.sin(p.t * 0.6 + p.ph)), 6);
+          a.el.rotation.x = -0.3 - (k ? 1.1 : 0.2) * Math.pow(Math.max(0, Math.sin(p.t * 0.6 + p.ph)), 4);
+        });
+        p.legs.forEach((l) => { l.hip.rotation.x = 0; l.knee.rotation.x = 0.05; });
+        p.g.position.set(p.x, p.y, p.z);
+        p.g.rotation.set(0, p.heading + Math.sin(p.t * 0.4 + p.ph) * 0.08, Math.sin(p.t * 0.9 + p.ph) * 0.015);
+        continue;
+      }
+      if (p.mode === 'inside') {
+        // 店の中：しばらくして、また暖簾をくぐって出てくる
+        p.t -= dt;
+        if (p.t <= 0) { p.mode = 'exit'; p.g.visible = true; p.x = DOOR + (Math.random() - 0.5) * 0.4; p.z = CITY.front - 0.2; p.tx = p.x + (Math.random() - 0.5); p.tz = p.lane; }
+        continue;
+      }
+      if (p.mode === 'enter' || p.mode === 'exit') {
+        const dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz);
+        const sp = p.v * 0.75 * dt;
+        p.heading = Math.atan2(dx, dz);
+        if (d <= sp) {
+          if (p.mode === 'enter') { p.mode = 'inside'; p.g.visible = false; p.t = 15 + Math.random() * 30; this.sfx?.step(0.4); continue; }
+          p.mode = 'walk'; p.dir = Math.random() < 0.5 ? 1 : -1; p.decided = true;
+        } else { p.x += dx / d * sp; p.z += dz / d * sp; }
+        p.ph += dt * p.v * 4;
+        moving = true;
+      } else {
+        // 店の前でふと立ち止まる人も
+        if (p.wait > 0) { p.wait -= dt; } else {
+          p.x += p.dir * p.v * dt;
+          if (Math.abs(p.x) > 32) { p.x = -p.dir * 32; p.wait = 2 + Math.random() * 8; }
+          if (Math.random() < dt * 0.02 && Math.abs(p.x) < 8) p.wait = 1.5 + Math.random() * 3;
+          p.ph += dt * p.v * 5.2;
+          moving = true;
+        }
+        p.heading = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        // 居酒屋の側の歩道を歩く人は、ときどき暖簾をくぐって店に入る
+        if (Math.abs(p.x - DOOR) > 1) p.decided = false;
+        if (!p.decided && p.lane > RW && Math.abs(p.x - DOOR) < 0.15) {
+          p.decided = true;
+          if (Math.random() < 0.4) { p.mode = 'enter'; p.tx = DOOR + (Math.random() - 0.5) * 0.4; p.tz = CITY.front - 0.2; }
+        }
       }
       // 歩き方：脚を前後に振り、前へ出す脚はひざを曲げる。腕は脚と逆に振り、ひじは軽く曲げる
-      const walking = p.wait > 0 ? 0 : 1;
+      const walking = moving ? 1 : 0;
       p.legs.forEach((l, k) => {
         const ph = p.ph + k * Math.PI;
         l.hip.rotation.x = -Math.sin(ph) * 0.42 * walking;
@@ -795,18 +839,18 @@ class People {
         a.sh.rotation.x = -Math.sin(ph) * 0.35 * walking;
         a.el.rotation.x = -0.25 - 0.15 * Math.max(0, -Math.sin(ph)) * walking;
       });
-      p.g.position.set(p.x, p.y + Math.abs(Math.cos(p.ph)) * 0.03, p.z);
-      p.g.rotation.y = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      p.g.position.set(p.x, p.y + Math.abs(Math.cos(p.ph)) * 0.03 * walking, p.z);
+      p.g.rotation.set(0, p.heading, 0);
       // 足音：足が地面につくたび、近いほど大きく
       const step = Math.sign(Math.sin(p.ph));
-      if (step !== p.stepPrev && p.wait <= 0) {
+      if (step !== p.stepPrev && moving) {
         const d = Math.hypot(p.x - frog.x, p.z - frog.z);
         if (d < 7) this.sfx?.step(Math.min(1, 1.2 / (d + 0.5)));
       }
       p.stepPrev = step;
       // カエルの真上を踏みそうになったら、半歩よける
       const dz = p.z - frog.z, dx = p.x - frog.x;
-      if (Math.abs(dx) < 0.6 && Math.abs(dz) < 0.25 && frog.y < p.y + 0.3) p.z += Math.sign(dz || 1) * dt * 0.8;
+      if (p.mode === 'walk' && Math.abs(dx) < 0.6 && Math.abs(dz) < 0.25 && frog.y < p.y + 0.3) p.z += Math.sign(dz || 1) * dt * 0.8;
     }
   }
 }

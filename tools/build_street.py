@@ -12,7 +12,7 @@ import bmesh
 import math
 import os
 import sys
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT = os.path.abspath(argv[0])
@@ -443,7 +443,6 @@ slats = []
 for i in range(3):
     o = new_obj('slat', box_bm(0, 0.415, -0.15 + i * 0.12, 1.55, 0.028, 0.1), wood)
     bevel(o, 0.008, segments=2); slats.append(o)
-from mathutils import Matrix
 for y, z in ((0.58, 0.205), (0.72, 0.235)):
     bm = box_bm(0, y, z, 1.55, 0.1, 0.024)
     # 背もたれの板は脇枠に合わせてうしろへ傾ける（板の中心のまわりで回す）
@@ -489,8 +488,17 @@ for k in range(4):
     rings.append(new_obj('bar', box_bm(-0.1, 0.3, -0.13, 0.44 * abs(math.cos(a)) + 0.008, 0.44 * abs(math.sin(a)) + 0.008, 0.008)))
 for k in range(9):
     rings.append(new_obj('fin', box_bm(0.4, 0.06 + k * 0.06, 0, 0.012, 0.012, 0.26)))
-fan = new_obj('fan', box_bm(-0.1, 0.3, -0.08, 0.36, 0.36, 0.01))
-rings.append(fan)
+# ファンの羽根：格子の奥の丸い羽根車（3枚羽根）
+for k in range(3):
+    fb = box_bm(-0.1, 0.3, -0.08, 0.34, 0.1, 0.008)
+    bmesh.ops.rotate(fb, verts=fb.verts, cent=G(-0.1, 0.3, -0.08), matrix=Matrix.Rotation(k / 3 * math.pi, 3, 'Y'))
+    rings.append(new_obj('blade', fb))
+hb = bmesh.new()
+bmesh.ops.create_cone(hb, cap_ends=True, segments=16, radius1=0.05, radius2=0.04, depth=0.04)
+for v in hb.verts:
+    x, y, z = v.co
+    v.co = G(-0.1 + x, 0.3 + y, -0.09 + z)
+rings.append(new_obj('hub', hb))
 join('ac_grill', rings, grill)
 
 # ================================================================ 自転車（ママチャリ）：車輪、フレーム、かご、サドル、ハンドル
