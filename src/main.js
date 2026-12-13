@@ -281,6 +281,7 @@ async function init() {
     await progress(0.5, '夜の街をつくっています…');
     street = (await new GLTFLoader().loadAsync('./models/street.glb')).scene; // バス・ちょうちん・自販機（Blender 製）
     city = createCity(scene, colliders, { low: LOW, street });
+    plants = { drips: city.drips }; // 軒先から雫が落ちる
     setFlySpots(city.lights);
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, city: true });
   } else {
@@ -352,6 +353,7 @@ async function init() {
   if (npc) npc.sfx = sfx;
   if (busStop) bus = busStop.makeBus(collider, sfx);
   // 夜の街：乗ってきたバスが停まっていて、しばらくすると走り去る（もう来ない）
+  if (city) city.onDrop = (x, z) => fx.ripple(x, z, 0.06 + Math.random() * 0.05, 0.7, 0.9);
   if (city) bus = new Bus(scene, collider, sfx, { z: CITY_BUS.z, stopX: CITY_BUS.stopX, t0: 16 + 8 + 13 - 6, once: true, night: true, street });
   const narration = new Narration();
   const bubble = new Bubble(camera);
@@ -598,7 +600,8 @@ async function init() {
         sfx.cityAmbience(Math.max(0, 1 - Math.hypot(frog.pos.x - 0.4, frog.pos.z - 3) / 4));
         // バスが走り去ったら、人が通りを行き交いはじめる
         if (!cityPeople && (!bus || bus.gone || bus.x < -12)) { city.startPeople(sfx); cityPeople = true; }
-        city.update(dt, frog.pos);
+        city.update(dt, frog.pos, camera.position);
+        sfx.rain(city.rainAmount);
         // 水たまりを歩くと波紋が広がる
         puddleT -= dt;
         if (puddleT <= 0 && frog.state === 'stick' && frog.pos.y < 0.05 && frog.anim.move && puddleAt(frog.pos.x, frog.pos.z)) {

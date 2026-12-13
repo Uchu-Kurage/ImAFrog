@@ -197,6 +197,21 @@ export class Sfx {
     osc.start(t); osc.stop(t + 0.14);
   }
 
+  // 雨の音：細かなさーっという音。level は 0..1
+  rain(level) {
+    if (!this.ok) return;
+    const c = this.ctx;
+    if (!this.rainNode) {
+      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
+      const g = c.createGain(); g.gain.value = 0;
+      src.connect(hp).connect(lp).connect(g).connect(this.master); src.start();
+      this.rainNode = g;
+    }
+    this.rainNode.gain.setTargetAtTime(0.12 * level, c.currentTime, 0.5);
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

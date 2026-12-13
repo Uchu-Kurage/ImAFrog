@@ -855,6 +855,40 @@ class People {
   }
 }
 
+// 小雨：カメラのまわりに細い雨の筋。降ったりやんだりする
+function createRain(scene, low) {
+  const N = low ? 700 : 1600, BOX = 10, H = 7;
+  const pos = new Float32Array(N * 6);
+  const seed = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { seed[i * 3] = Math.random() * BOX - BOX / 2; seed[i * 3 + 1] = Math.random() * H; seed[i * 3 + 2] = Math.random() * BOX - BOX / 2; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.LineBasicMaterial({ color: 0xa8b4c4, transparent: true, opacity: 0, depthWrite: false });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.layers.set(1); // 水たまりの映り込みには描かない
+  scene.add(lines);
+  return {
+    update(dt, cam, amt) {
+      mat.opacity = 0.32 * amt;
+      lines.visible = amt > 0.02;
+      if (!lines.visible) return;
+      const fall = 7 * dt, wind = 0.8 * dt;
+      for (let i = 0; i < N; i++) {
+        let y = seed[i * 3 + 1] - fall;
+        seed[i * 3] += wind;
+        if (y < 0) { y += H; seed[i * 3] = Math.random() * BOX - BOX / 2; seed[i * 3 + 2] = Math.random() * BOX - BOX / 2; }
+        seed[i * 3 + 1] = y;
+        if (seed[i * 3] > BOX / 2) seed[i * 3] -= BOX;
+        const x = cam.x + seed[i * 3], z = cam.z + seed[i * 3 + 2];
+        pos[i * 6] = x; pos[i * 6 + 1] = y; pos[i * 6 + 2] = z;
+        pos[i * 6 + 3] = x - 0.03; pos[i * 6 + 4] = y + 0.22; pos[i * 6 + 5] = z;
+      }
+      geo.attributes.position.needsUpdate = true;
+    },
+  };
+}
+
 export function createCity(scene, colliders, { low = false, street }) {
   const rnd = mulberry32(2024);
   createStreet(scene, colliders);
@@ -889,14 +923,33 @@ export function createCity(scene, colliders, { low = false, street }) {
   createVendingMachine(scene, colliders, { x: -0.15, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 0.6, street });
   let people = null;
   let t = 0;
+  const rain = createRain(scene, low);
+  // 軒先の雫：店先の看板の帯の下の縁（通りの両側）に沿って
+  const drips = [];
+  for (let x = -12; x <= 12; x += 0.35) for (const s of [-1, 1]) if (!(s > 0 && x > IZAKAYA.x0 && x < IZAKAYA.x1)) drips.push(new THREE.Vector3(x + (Math.random() - 0.5) * 0.2, 2.44, s * (CITY.front - 0.25)));
   return {
     rocks: [],
     // 虫（蛾）の集まる灯り
     lights: [new THREE.Vector3(IZAKAYA.x0 + 0.35, 2.45, CITY.front - 0.32), new THREE.Vector3(IZAKAYA.x1 - 0.35, 2.45, CITY.front - 0.32), new THREE.Vector3(-0.7, 1.4, -(CITY.front - 1.0))],
     startPeople: (sfx) => { people = new People(scene, rnd, sfx, street); },
     get people() { return people; },
-    update(dt, frog) {
+    drips,
+    rainAmount: 0,
+    onDrop: null, // 雨粒が水たまりに落ちた（x, z）
+    update(dt, frog, cam) {
       t += dt;
+      // 降ったりやんだり：ゆっくりした2つの波の重なりで、ときどき小雨
+      const k = 0.5 + 0.5 * Math.sin(t * 0.045 + 2.0) * Math.sin(t * 0.027 + 0.5);
+      this.rainAmount = THREE.MathUtils.smoothstep(k, 0.45, 0.7) * Math.min(1, t / 20);
+      rain.update(dt, cam, this.rainAmount);
+      // 水たまりに雨粒の波紋
+      if (this.onDrop && this.rainAmount > 0.02) {
+        for (let n = Math.floor(this.rainAmount * dt * 40 + Math.random()); n > 0; n--) {
+          const p = PUDDLES[Math.floor(Math.random() * PUDDLES.length)];
+          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 0.8;
+          this.onDrop(p.x + Math.cos(a) * p.rx * r, p.z + Math.sin(a) * p.rz * r);
+        }
+      }
       puddles.material.uniforms.uTime.value = t;
       // ネオンのまたたき：ときどき消えかけて、また点く
       for (const f of flicker) {
