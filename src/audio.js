@@ -184,6 +184,19 @@ export class Sfx {
     k.vg.gain.setTargetAtTime(0.1 * chatter, t, 0.3);
   }
 
+  // 横断歩道の誘導音：ピヨ、と上がる短いさえずり
+  piyo(level = 1) {
+    if (!this.ok) return;
+    const c = this.ctx, t = c.currentTime;
+    const osc = c.createOscillator(); osc.type = 'sine';
+    osc.frequency.setValueAtTime(2400, t);
+    osc.frequency.exponentialRampToValueAtTime(3600, t + 0.08);
+    const env = c.createGain();
+    this.env(env, t, 0.005, 0.05 * level, 0.1);
+    osc.connect(env).connect(this.master);
+    osc.start(t); osc.stop(t + 0.14);
+  }
+
   drip() {
     if (!this.ok) return;
     const c = this.ctx, t = c.currentTime;

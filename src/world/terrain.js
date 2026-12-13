@@ -47,11 +47,18 @@ export const WALK_PD = 2.85;
 const walkZones = [];
 export function addWalkZone(fn) { walkZones.push(fn); }
 // 夜の街：建物の正面の間（路地）。壁や看板は登れる
-export const CITY = { front: 3.0, half: 5.0 };
+// alleys：建物のすき間の路地（side の側へ奥まで入れる）
+export const CITY = {
+  front: 3.0, half: 11.5,
+  alleys: [{ side: 1, x0: -11.2, x1: -9.8 }, { side: -1, x0: 8.6, x1: 10.0 }],
+};
 export function confine(pos) {
   if (activeMap === 'city') {
     pos.x = Math.max(-CITY.half, Math.min(CITY.half, pos.x));
-    pos.z = Math.max(-CITY.front + 0.01, Math.min(CITY.front - 0.01, pos.z));
+    const al = CITY.alleys.find((a) => pos.x > a.x0 + 0.02 && pos.x < a.x1 - 0.02);
+    const zMax = al && al.side > 0 ? CITY.front + 7.3 : CITY.front - 0.01;
+    const zMin = al && al.side < 0 ? -(CITY.front + 7.3) : -CITY.front + 0.01;
+    pos.z = Math.max(zMin, Math.min(zMax, pos.z));
     return;
   }
   if (activeMap === 'busstop') {

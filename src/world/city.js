@@ -347,6 +347,92 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
   }
 }
 
+// 建物の切れ目：細い路地（片側）と、通りの両端の交差点（両側）
+const GAPS = [
+  ...CITY.alleys.map((a) => ({ ...a, kind: 'alley' })),
+  { side: 0, x0: 21, x1: 27, kind: 'cross' },
+  { side: 0, x0: -27, x1: -21, kind: 'cross' },
+];
+
+// 路地：建物のすき間の奥へ続く暗い道。突き当たりの裏口に裸電球、ビールケースや室外機
+function createAlleys(scene, colliders, street) {
+  const floor = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.35 });
+  const wall = new THREE.MeshStandardMaterial({ color: 0x2c2a28, roughness: 0.9 });
+  for (const g of GAPS.filter((g) => g.kind === 'alley')) {
+    const s = g.side, w = g.x1 - g.x0, cx = (g.x0 + g.x1) / 2, z0 = s * CITY.front, z1 = s * (CITY.front + 7.5);
+    const f = new THREE.Mesh(box(w, 0.04, 7.6, cx, WALK_Y - 0.02, (z0 + z1) / 2), floor);
+    const back = new THREE.Mesh(box(w + 0.2, 6, 0.3, cx, 3, z1 + s * 0.15), wall);
+    // 裏口のドア（すりガラスがほのかに明るい）と裸電球
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.9).rotateY(s > 0 ? Math.PI : 0).translate(cx, WALK_Y + 0.95, z1 - s * 0.01),
+      new THREE.MeshStandardMaterial({ color: 0x3a3226, emissive: 0xffb060, emissiveIntensity: 0.25, roughness: 0.6 }));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshStandardMaterial({ color: 0xfff0c0, emissive: 0xffd890, emissiveIntensity: 4 }));
+    bulb.position.set(cx, 2.4, z1 - s * 0.25);
+    const light = new THREE.PointLight(0xffc070, 1.6, 6, 1.6);
+    light.position.copy(bulb.position);
+    // ビールケースの山と室外機
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x8a1c1c, roughness: 0.6 });
+    const crates = [];
+    for (let k = 0; k < 4; k++) crates.push(box(0.45, 0.3, 0.32, cx - w / 2 + 0.3, WALK_Y + 0.15 + (k % 3) * 0.3, z0 + s * (2.5 + Math.floor(k / 3) * 0.4)));
+    const cm = new THREE.Mesh(mergeGeometries(crates), crateMat);
+    const ac = street.getObjectByName('ac_unit').clone();
+    ac.material = new THREE.MeshStandardMaterial({ color: 0x8a867c, roughness: 0.7 });
+    ac.position.set(cx + w / 2 - 0.2, WALK_Y, z0 + s * 4.5); ac.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2;
+    for (const m of [f, back, cm, ac]) { m.castShadow = m.receiveShadow = true; scene.add(m); colliders.push(m); }
+    scene.add(door, bulb, light);
+  }
+}
+
+// 交差点：横切る道、横断歩道、信号機（車用と歩行者用）
+function createCrossings(scene, colliders) {
+  const road = new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.4 });
+  const white = new THREE.MeshStandardMaterial({ color: 0x9a9890, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 });
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.5, metalness: 0.5 });
+  const housing = new THREE.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.5 });
+  const signals = [];
+  for (const g of GAPS.filter((g) => g.kind === 'cross')) {
+    const cx = (g.x0 + g.x1) / 2, w = g.x1 - g.x0;
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(w, 80).rotateX(-Math.PI / 2).translate(cx, 0.001, 0), road));
+    // 横断歩道：交差点の手前（通りの中ほど寄り）に白い縞
+    const near = cx - Math.sign(cx) * (w / 2 + 1.6);
+    const stripes = [];
+    for (let z = -RW + 0.3; z < RW - 0.2; z += 0.9) stripes.push(new THREE.PlaneGeometry(2.6, 0.45).rotateX(-Math.PI / 2).translate(near, 0.003, z + 0.22));
+    scene.add(new THREE.Mesh(mergeGeometries(stripes), white));
+    // 信号機：手前の両側の角に。車用は通りの向きに、歩行者用は横断歩道の向こうへ
+    for (const s of [-1, 1]) {
+      const px = cx - Math.sign(cx) * (w / 2 + 0.4), pz = s * (RW + 0.35);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 4.6, 12).translate(px, 2.3, pz), poleMat);
+      const arm = new THREE.Mesh(box(0.06, 0.06, 1.2, px, 4.4, pz - s * 0.6), poleMat);
+      scene.add(pole, arm); colliders.push(pole);
+      // 車用：横に3つ（青・黄・赤）。通りの中央からこちらへ向く
+      const head = new THREE.Group();
+      head.position.set(px, 4.2, pz - s * 1.1);
+      head.add(new THREE.Mesh(box(0.12, 0.34, 1.0, 0, 0, 0), housing));
+      const lamps = ['#2aff9a', '#ffc21a', '#ff2a1a'].map((c, i) => {
+        const m = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: new THREE.Color(c), emissiveIntensity: 0 });
+        const l = new THREE.Mesh(new THREE.CircleGeometry(0.12, 20).rotateY(-Math.sign(cx) * Math.PI / 2).translate(-Math.sign(cx) * 0.065, 0, (i - 1) * 0.32 * -s), m);
+        head.add(l);
+        return m;
+      });
+      scene.add(head);
+      // 歩行者用：止まれ（赤い人）と進め（青い人）
+      const ped = new THREE.Group();
+      ped.position.set(px, 2.5, pz + s * 0.12);
+      ped.add(new THREE.Mesh(box(0.3, 0.62, 0.18, 0, 0, 0), housing));
+      const mk = (col, y, walk) => {
+        const t = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 64, 64); x.fillStyle = col; x.beginPath(); x.arc(32, 14, 7, 0, 7); x.fill(); x.fillRect(26, 22, 12, 22); if (walk) { x.fillRect(20, 42, 6, 18); x.fillRect(38, 40, 6, 18); } else { x.fillRect(26, 44, 5, 16); x.fillRect(33, 44, 5, 16); } return c; })());
+        t.colorSpace = THREE.SRGBColorSpace;
+        const m = new THREE.MeshStandardMaterial({ color: 0x000000, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0 });
+        ped.add(new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24).rotateY(Math.sign(cx) > 0 ? -Math.PI / 2 : Math.PI / 2).translate(-Math.sign(cx) * 0.16, y, 0), m));
+        return m;
+      };
+      const pedStop = mk('#ff3a2a', 0.14, false), pedGo = mk('#3ac8ff', -0.14, true);
+      scene.add(ped);
+      signals.push({ lamps, pedStop, pedGo });
+    }
+  }
+  return signals;
+}
+
 function createBuildings(scene, colliders, rnd, street) {
   const acMat = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.7 });
   const acGrill = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.5, metalness: 0.4 });
@@ -358,6 +444,11 @@ function createBuildings(scene, colliders, rnd, street) {
     let x = -60;
     while (x < 60) {
       let w = 3 + rnd() * 3.5;
+      // 路地と交差点：建物を建てずに空ける
+      const gap = GAPS.find((g) => (g.side === side || g.side === 0) && x >= g.x0 - 0.01 && x < g.x1);
+      if (gap) { x = gap.x1; continue; }
+      const next = GAPS.find((g) => (g.side === side || g.side === 0) && x < g.x0 && x + w > g.x0);
+      if (next) w = Math.max(0.8, next.x0 - x);
       // 居酒屋の間口はちょうどの幅で
       if (side > 0 && x < IZAKAYA.x1 && x + w > IZAKAYA.x0) { w = IZAKAYA.x0 - x; if (w < 1) { x = IZAKAYA.x1; continue; } }
       const h = 6 + rnd() * 12, d = 8;
@@ -746,6 +837,8 @@ export function createCity(scene, colliders, { low = false, street }) {
   }
   const izakaya = createIzakaya(scene, colliders, street);
   createPoles(scene, colliders, street);
+  createAlleys(scene, colliders, street);
+  const signals = createCrossings(scene, colliders);
   const beacons = createSkyline(scene, rnd);
   // 自動販売機（居酒屋の向かい）
   createVendingMachine(scene, colliders, { x: -1.2, z: -(CITY.front - 0.4), y: WALK_Y, rotY: Math.PI, light: 1.0, street });
@@ -770,6 +863,18 @@ export function createCity(scene, colliders, { low = false, street }) {
       izakaya.noren.forEach((n, i) => { n.rotation.x = Math.sin(t * 1.3 + i * 0.7) * 0.06 + 0.03; });
       izakaya.lanterns.forEach((l, i) => { l.rotation.z = Math.sin(t * 1.1 + i * 1.9) * 0.05; });
       for (const b of beacons) b.m.visible = Math.sin(t * 2 + b.ph) > 0.2;
+      // 信号：車は 青12秒→黄3秒→赤13秒。車が赤のあいだ、歩行者は青（終わりの4秒は点滅）
+      const c = t % 28;
+      const car = c < 12 ? 0 : c < 15 ? 1 : 2;
+      const walk = car === 2 && c < 15 + 13 - 1;
+      const blink = walk && c > 24 && Math.floor(t * 4) % 2 === 0;
+      for (const sg of signals) {
+        sg.lamps.forEach((m, i) => { m.emissiveIntensity = i === car ? 2.2 : 0.04; });
+        sg.pedGo.emissiveIntensity = walk && !blink ? 2 : 0.05;
+        sg.pedStop.emissiveIntensity = walk ? 0.05 : 2;
+      }
+      // 歩行者の青のあいだ、交差点のほうから「ピヨ、ピヨ」と誘導音（遠いので小さく）
+      if (walk && people && Math.floor(c * 2) !== Math.floor((c - dt) * 2)) people.sfx?.piyo(Math.min(1, 6 / (Math.abs(Math.abs(frog.x) - 24) + 6)));
       people?.update(dt, frog);
     },
   };

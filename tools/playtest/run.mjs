@@ -268,6 +268,11 @@ const scenarios = {
       for (let i = 0; i < 60; i++) { g.rig.yaw = 0; g.rig.pitch = 0.3; bikeY = Math.max(bikeY, F.pos.z > -2.75 ? F.pos.y : 0); await new Promise((r) => setTimeout(r, 100)); }
       F.input.keys.delete('KeyW');
       out.bikeClimbY = +bikeY.toFixed(2);
+      // 路地の奥（裸電球の裏口）まで入れるか
+      F.respawn(-10.5, 2.0, { x: 0, y: 0, z: 1 }, 0.14);
+      await new Promise((r) => setTimeout(r, 500));
+      await window.__goto(-10.5, 9.5, { timeout: 30, near: 0.3, hop: true, label: 'alley' });
+      out.alleyZ = +F.pos.z.toFixed(2);
       return out;
     });
     await shot(page, 'city-climb');
