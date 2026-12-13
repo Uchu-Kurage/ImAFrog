@@ -102,9 +102,9 @@ async function init() {
           uSun: { value: SUN_DIR },
           // 夕方：地平線は茜色、上へいくほど藍色。太陽のまわりは橙ににじむ
           // 夜：街の灯りで空全体がうっすら明るい（光害）。地平線はにごった橙、上は暗い紺。月は小さく白い
-          uHorizon: { value: new THREE.Color(...(NIGHT ? [0.15, 0.09, 0.085] : DUSK ? [1.0, 0.56, 0.32] : [0.72, 0.84, 0.96])) },
-          uZenith: { value: new THREE.Color(...(NIGHT ? [0.018, 0.02, 0.035] : DUSK ? [0.09, 0.15, 0.36] : [0.05, 0.27, 0.82])) },
-          uHalo: { value: new THREE.Color(...(NIGHT ? [0.06, 0.065, 0.09] : DUSK ? [1.0, 0.62, 0.3] : [0.97, 0.98, 1.0])) },
+          uHorizon: { value: new THREE.Color(...(NIGHT ? [0.15, 0.09, 0.085] : DUSK ? [1.0, 0.42, 0.12] : [0.72, 0.84, 0.96])) },
+          uZenith: { value: new THREE.Color(...(NIGHT ? [0.018, 0.02, 0.035] : DUSK ? [0.16, 0.16, 0.36] : [0.05, 0.27, 0.82])) },
+          uHalo: { value: new THREE.Color(...(NIGHT ? [0.06, 0.065, 0.09] : DUSK ? [1.0, 0.55, 0.18] : [0.97, 0.98, 1.0])) },
           uDisc: { value: new THREE.Color(...(NIGHT ? [0.6, 0.62, 0.66] : DUSK ? [1.0, 0.7, 0.4] : [1.0, 0.97, 0.9])) },
         },
         vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -113,7 +113,7 @@ async function init() {
           'void main(){',
           '  vec3 d = normalize(vDir);',
           // 真夏の快晴：地平線は白く霞み、天頂は深い青。太陽のまわりは白く飽和してにじむ
-          '  vec3 col = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.45));',
+          `  vec3 col = mix(uHorizon, uZenith, pow(max(d.y, 0.0), ${DUSK ? '0.75' : '0.45'}));`, // 夕方は地平線の橙の帯を広めに
           '  float s = max(dot(d, uSun), 0.0);',
           `  col = mix(col, uHalo, pow(s, 12.0) * ${DUSK ? '0.75' : '0.4'});`,
           '  col += uDisc * (smoothstep(0.9993, 0.9996, s) * 14.0 + pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.5);',
@@ -177,7 +177,7 @@ async function init() {
     sun.intensity = 3.4; sun.color.set(0xff9c58);
     scene.environmentIntensity = 0.12; hemi.intensity = 1.9; hemi.color.set(0xa0a0c4); hemi.groundColor.set(0x6a5034);
     renderer.toneMappingExposure = 1.05;
-    scene.fog = new THREE.FogExp2(0x8a6c70, 0.0045); // 逆光の山は暗いシルエットに、うっすら紫がかった霞み
+    scene.fog = new THREE.FogExp2(0x9a6a58, 0.0045); // 逆光の山は暗いシルエットに、うっすら紫がかった霞み
   }
   if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、ひと気のないバス停。ときどき、バスが来る。';
   // 夜の街：月明かりはごく弱く、光はネオンと店の灯りが主役。空からの環境光はほぼ消す
@@ -298,7 +298,7 @@ async function init() {
       // 奥の森は道の両側に（道の中心線からの距離で判定）。向こう側は道に迫る
       mushrooms: false, trunkScale: 0.45, forestR: [6, 55], forestKeep: (x, z) => { const zr = z - roadBend(x); return (zr > 5.5 || zr < -12) && Math.abs(x) < 50; },
     });
-    createClouds(scene, { tint: 0xffb48a, scale: 0.8 });
+    createClouds(scene, { tint: 0xffa060, scale: 0.8 }); // 夕日に焼けた雲
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, rocks: busStop.rocks, road: CURB_Z });
   }
   const fx = new WaterFx(scene);

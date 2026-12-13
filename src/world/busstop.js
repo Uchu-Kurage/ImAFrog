@@ -103,9 +103,9 @@ const roadYaw = (x) => -Math.atan((roadBend(x + 0.1) - roadBend(x - 0.1)) / 0.2)
 
 // --- 道路と乗り場 ---
 function createRoad(scene, colliders) {
-  const asphalt = grainTex(31, 92, 46, { cracks: 10 });
+  const asphalt = grainTex(31, 128, 40, { cracks: 10 });
   asphalt.repeat.set(1 / 6.5, 1);
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, color: 0xc4c2bc, envMapIntensity: 0.35 });
+  const roadMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.9, color: 0xd8d6d0, envMapIntensity: 0.35 });
   const road = new THREE.Mesh(ribbon(-200, 200, 400, ROAD_FAR, CURB_Z, ROAD_Y), roadMat);
   road.receiveShadow = true;
   scene.add(road);
@@ -599,13 +599,64 @@ export class Bus {
 
 // 道路の付属物：向こう側の電柱と電線、ガードレール、歩道の端のカーブミラー
 
+// 模様を物体の座標で3方向から投影する（UV のない Blender の部品用）。scale は 1m あたりの繰り返し
+function triplanar(mat, tex, scale, key) {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.tTri = { value: tex };
+    sh.vertexShader = 'varying vec3 vTP; varying vec3 vTN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTP = position; vTN = normal;');
+    sh.fragmentShader = 'uniform sampler2D tTri; varying vec3 vTP; varying vec3 vTN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 tw = pow(abs(normalize(vTN)), vec3(4.0)); tw /= tw.x + tw.y + tw.z;
+      vec3 tc = texture2D(tTri, vTP.zy * ${scale.toFixed(2)}).rgb * tw.x + texture2D(tTri, vTP.xz * ${scale.toFixed(2)}).rgb * tw.y + texture2D(tTri, vTP.xy * ${scale.toFixed(2)}).rgb * tw.z;
+      diffuseColor.rgb *= tc;`);
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+// 雨ざらしの板：縦の木目、節、日焼けで灰色に抜けたところ
+function weatheredWoodTex() {
+  return canvasTex(256, 256, (c, w, h) => {
+    const rnd = mulberry32(31);
+    c.fillStyle = '#b8a48a'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 140; i++) {
+      c.strokeStyle = `rgba(${70 + rnd() * 40},${50 + rnd() * 30},${30 + rnd() * 20},${0.25 + rnd() * 0.35})`;
+      c.lineWidth = 0.5 + rnd() * 2;
+      const x = rnd() * w;
+      c.beginPath(); c.moveTo(x, 0); c.bezierCurveTo(x + (rnd() - 0.5) * 8, h * 0.3, x + (rnd() - 0.5) * 8, h * 0.7, x + (rnd() - 0.5) * 6, h); c.stroke();
+    }
+    for (let i = 0; i < 6; i++) { const x = rnd() * w, y = rnd() * h; c.fillStyle = 'rgba(60,40,25,0.55)'; c.beginPath(); c.ellipse(x, y, 3 + rnd() * 4, 6 + rnd() * 8, 0, 0, 7); c.fill(); }
+    for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(200,195,185,${rnd() * 0.25})`; c.fillRect(rnd() * w, rnd() * h, 4 + rnd() * 30, 20 + rnd() * 80); }
+  });
+}
+
+// 古いトタン：上から垂れた錆の筋、つなぎ目の赤錆、下のほうの泥はね
+function rustyTinTex() {
+  return canvasTex(256, 256, (c, w, h) => {
+    const rnd = mulberry32(57);
+    c.fillStyle = '#c8ccce'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * w, len = h * (0.2 + rnd() * 0.8), wd = 2 + rnd() * 6;
+      const g = c.createLinearGradient(0, 0, 0, len);
+      g.addColorStop(0, `rgba(${120 + rnd() * 40},${60 + rnd() * 20},30,0.7)`); g.addColorStop(1, 'rgba(120,70,40,0)');
+      c.fillStyle = g; c.fillRect(x, 0, wd, len);
+    }
+    // 細かな錆の点（水玉に見えないよう小さく淡く）
+    for (let i = 0; i < 140; i++) { c.fillStyle = `rgba(${110 + rnd() * 50},${55 + rnd() * 25},25,${0.1 + rnd() * 0.25})`; c.beginPath(); c.arc(rnd() * w, rnd() * h, 0.5 + rnd() * 1.8, 0, 7); c.fill(); }
+    const mud = c.createLinearGradient(0, h * 0.75, 0, h);
+    mud.addColorStop(0, 'rgba(90,75,55,0)'); mud.addColorStop(1, 'rgba(90,75,55,0.6)');
+    c.fillStyle = mud; c.fillRect(0, 0, w, h);
+  });
+}
+
 // --- 待合小屋：木の骨組みとトタンの壁、片流れの屋根（Blender 製） ---
 function createShelter(scene, colliders, street) {
   const g = new THREE.Group();
   g.position.set(SHELTER.x, SIDEWALK_Y, SHELTER.z);
   const mats = {
-    shelter_wood: new THREE.MeshStandardMaterial({ color: 0x8a7458, roughness: 0.85 }),
-    shelter_tin: new THREE.MeshStandardMaterial({ color: 0x7c868c, roughness: 0.5, metalness: 0.55, side: THREE.DoubleSide }),
+    shelter_wood: triplanar(new THREE.MeshStandardMaterial({ color: 0x9a8468, roughness: 0.88 }), weatheredWoodTex(), 1.2, 'shelter-wood'),
+    // トタンの模様は上が錆の筋の始まり：高さ方向に1回だけ（v を高さ 2.3m に合わせる）
+    shelter_tin: triplanar(new THREE.MeshStandardMaterial({ color: 0x8a9298, roughness: 0.55, metalness: 0.5, side: THREE.DoubleSide }), rustyTinTex(), 0.43, 'shelter-tin'),
     shelter_roof: new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.75, metalness: 0.2 }),
   };
   for (const [n, m] of Object.entries(mats)) {
