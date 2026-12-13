@@ -453,8 +453,76 @@ export class Bus {
   }
 }
 
+// 道路の付属物：向こう側の電柱と電線、ガードレール、歩道の端のカーブミラー
+function createRoadside(scene, colliders, street) {
+  // 電柱（夜の街と同じ Blender 製）。街灯の腕は道路へ向ける。夕方なので灯りはまだ点いていない
+  const M = {
+    pole_concrete: new THREE.MeshStandardMaterial({ color: 0x8a8884, roughness: 0.85 }),
+    pole_steel: new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 0.6, metalness: 0.5 }),
+    pole_insulator: new THREE.MeshStandardMaterial({ color: 0xd8d6d0, roughness: 0.25 }),
+    pole_transformer: new THREE.MeshStandardMaterial({ color: 0x8a8e92, roughness: 0.5, metalness: 0.3 }),
+    pole_lamp: new THREE.MeshStandardMaterial({ color: 0xcfd4d6, roughness: 0.3 }),
+  };
+  const zP = ROAD_FAR - 0.7;
+  const tops = [];
+  for (let x = -135; x <= 135; x += 30) {
+    const g = new THREE.Group();
+    g.position.set(x + 7, 0.04, zP);
+    g.rotation.y = Math.PI;
+    for (const [n, m] of Object.entries(M)) {
+      if (n === 'pole_transformer' && Math.abs(x) % 60 !== 15) continue; // 変圧器は1本おき
+      const o = street.getObjectByName(n).clone();
+      o.material = m; o.castShadow = true;
+      g.add(o);
+    }
+    scene.add(g);
+    g.updateMatrixWorld(true);
+    tops.push([-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(g.matrixWorld)));
+  }
+  const wires = [];
+  for (let k = 0; k + 1 < tops.length; k++) {
+    tops[k].forEach((a, i) => {
+      const b = tops[k + 1][i];
+      const pts = Array.from({ length: 17 }, (_, j) => { const t = j / 16; return a.clone().lerp(b, t).add(new THREE.Vector3(0, -0.9 * 4 * t * (1 - t), 0)); });
+      wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.012, 4));
+    });
+  }
+  scene.add(new THREE.Mesh(mergeGeometries(wires), new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.6 })));
+  // ガードレール（道路の向こう側）：波形の板と支柱
+  const prof = new THREE.Shape();
+  const ws = [[0, 0], [0.03, 0.04], [0.0, 0.09], [0.03, 0.14], [0.0, 0.18], [0.008, 0.18], [0.038, 0.14], [0.008, 0.09], [0.038, 0.04], [0.008, 0.0]];
+  ws.forEach(([z, y], i) => (i ? prof.lineTo(z, y) : prof.moveTo(z, y)));
+  const railLen = 300;
+  const rail = new THREE.ExtrudeGeometry(prof, { depth: railLen, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-railLen / 2, 0.55, ROAD_FAR - 0.25);
+  const galv = new THREE.MeshStandardMaterial({ color: 0xb4b8ba, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide });
+  const posts = [];
+  for (let x = -railLen / 2; x <= railLen / 2; x += 2) posts.push(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 8).translate(x, 0.37, ROAD_FAR - 0.19));
+  // 押し出しの板は index なし、円柱は index ありなので、そろえてから結合する
+  const gr = new THREE.Mesh(mergeGeometries([rail, ...posts].map((p) => (p.index ? p.toNonIndexed() : p))), galv);
+  gr.castShadow = gr.receiveShadow = true;
+  scene.add(gr);
+  // カーブミラー：歩道の東の端、オレンジの支柱に丸い凸面鏡
+  const orange = new THREE.MeshStandardMaterial({ color: 0xd8641e, roughness: 0.5 });
+  const mg = new THREE.Group();
+  mg.position.set(6.6, SIDEWALK_Y, CURB_Z + 0.35);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 2.6, 12).translate(0, 1.3, 0), orange);
+  const head = new THREE.Group();
+  head.position.set(0, 2.55, 0);
+  head.rotation.y = -0.9; // 東から来る車を映す向き
+  head.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 10, 32), orange));
+  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 16, 0, Math.PI * 2, 0, 0.5).rotateX(-Math.PI / 2).translate(0, 0, -0.52),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.04, envMapIntensity: 2.5 })));
+  head.add(new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.03, 32).rotateX(Math.PI / 2).translate(0, 0, -0.05), orange));
+  mg.add(post, head);
+  mg.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  scene.add(mg);
+  mg.updateMatrixWorld(true);
+  colliders.push(post);
+}
+
 export function createBusStop(scene, colliders, { street }) {
   createRoad(scene, colliders);
+  createRoadside(scene, colliders, street);
   createSign(scene, colliders, street);
   createBench(scene, colliders, street);
   const vm = createVendingMachine(scene, colliders, { street });
