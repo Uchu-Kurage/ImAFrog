@@ -10,6 +10,7 @@
 import bpy
 import bmesh
 import math
+import random
 import os
 import sys
 from mathutils import Matrix, Vector
@@ -584,6 +585,103 @@ smooth_shade(tr, 40)
 # 街灯の頭（下に光る面）
 lh = new_obj('pole_lamp', box_bm(0, 6.48, -1.45, 0.16, 0.08, 0.36), mat('StreetLamp', (0.9, 0.9, 0.85, 1), 0.3))
 bevel(lh, 0.02, segments=2)
+
+# ================================================================ バス停の待合小屋：木の柱と梁、片流れの屋根、トタンの壁（前は開いている）、中のベンチ
+# 原点は床の前の中央。幅 2.6、奥行 1.6（+z が奥）、前の高さ 2.35、奥の高さ 2.05
+woodS = mat('ShelterWood', (0.36, 0.26, 0.17, 1), 0.85)
+tin = mat('ShelterTin', (0.42, 0.45, 0.47, 1), 0.55, 0.6)
+roofM = mat('ShelterRoof', (0.3, 0.27, 0.24, 1), 0.7, 0.3)
+SW, SD, HF, HB = 2.6, 1.6, 2.35, 2.05
+fr = []
+for x in (-SW / 2 + 0.06, SW / 2 - 0.06, -0.15):
+    for z, h in ((0.06, HF), (SD - 0.06, HB)):
+        if x == -0.15 and z < 0.5:
+            continue
+        fr.append(new_obj('post', box_bm(x, h / 2, z, 0.1, h, 0.1), woodS))
+# 梁（前・後・左右）と、壁の中段の横木、筋かい
+fr.append(new_obj('beam', box_bm(0, HF - 0.05, 0.06, SW, 0.1, 0.12), woodS))
+fr.append(new_obj('beam', box_bm(0, HB - 0.05, SD - 0.06, SW, 0.1, 0.12), woodS))
+for x in (-SW / 2 + 0.06, SW / 2 - 0.06):
+    bm = box_bm(x, (HF + HB) / 2 - 0.05, SD / 2, 0.1, 0.1, SD)
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=G(x, (HF + HB) / 2 - 0.05, SD / 2), matrix=Matrix.Rotation(math.atan2(HF - HB, SD), 3, 'X'))
+    fr.append(new_obj('rafter', bm, woodS))
+    fr.append(new_obj('rail', box_bm(x, 1.05, SD / 2, 0.08, 0.08, SD), woodS))
+    fr.append(tube('brace', [(x, 0.15, 0.1), (x, 1.0, SD - 0.12)], 0.035, woodS))
+fr.append(tube('brace', [(-0.25, 0.15, SD - 0.06), (-SW / 2 + 0.1, 1.0, SD - 0.06)], 0.035, woodS))
+# 中のベンチ（奥の壁ぎわ）
+fr.append(new_obj('sbench', box_bm(0, 0.42, SD - 0.32, SW - 0.3, 0.04, 0.34), woodS))
+for x in (-SW / 2 + 0.3, SW / 2 - 0.3):
+    fr.append(new_obj('sleg', box_bm(x, 0.2, SD - 0.32, 0.06, 0.4, 0.3), woodS))
+join('shelter_wood', fr, woodS)
+smooth_shade(bpy.data.objects['shelter_wood'], 30)
+# 屋根：片流れの板（少し張り出す）
+rb = box_bm(0, (HF + HB) / 2 + 0.04, SD / 2 - 0.05, SW + 0.36, 0.05, SD + 0.5)
+bmesh.ops.rotate(rb, verts=rb.verts, cent=G(0, (HF + HB) / 2 + 0.04, SD / 2), matrix=Matrix.Rotation(math.atan2(HF - HB, SD), 3, 'X'))
+new_obj('shelter_roof', rb, roofM)
+# トタンの壁：波板（細かい波の断面を押し出す）。奥と左右、右は小窓の分を空ける
+def corrugated(name, x0, x1, y0, y1, z, axis='x', waves=None):
+    bm = bmesh.new()
+    n = waves or int(abs(x1 - x0) / 0.038)
+    top, bot = [], []
+    for i in range(n * 2 + 1):
+        t = i / (n * 2)
+        u = x0 + (x1 - x0) * t
+        d = 0.012 * math.sin(t * n * math.tau)
+        if axis == 'x':
+            pb, pt = G(u, y0, z + d), G(u, y1, z + d)
+        else:
+            pb, pt = G(z + d, y0, u), G(z + d, y1, u)
+        bot.append(bm.verts.new(pb)); top.append(bm.verts.new(pt))
+    for i in range(len(top) - 1):
+        bm.faces.new((bot[i], bot[i + 1], top[i + 1], top[i]))
+    o = new_obj(name, bm, tin)
+    o.modifiers.new('sol', 'SOLIDIFY').thickness = 0.004
+    apply_mods(o)
+    return o
+walls = [corrugated('w1', -SW / 2 + 0.1, SW / 2 - 0.1, 0.08, HB - 0.1, SD - 0.1)]
+walls.append(corrugated('w2', 0.15, SD - 0.12, 0.08, HB - 0.08, -SW / 2 + 0.11, axis='z'))
+# 右の壁は小窓（中段から上を空ける）
+walls.append(corrugated('w3', 0.15, SD - 0.12, 0.08, 1.0, SW / 2 - 0.11, axis='z'))
+walls.append(corrugated('w4', 0.15, 0.6, 1.0, HF - 0.12, SW / 2 - 0.11, axis='z'))
+join('shelter_tin', walls, tin)
+
+# ================================================================ 杉：まっすぐな幹と、垂れた枝葉の層を重ねた細長い円すいの樹冠
+# 原点は根元。高さ 1（ゲーム側で 18〜30m に拡大）
+bm = bmesh.new()
+bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=0.018, radius2=0.004, depth=1.0)
+for v in bm.verts:
+    x, y, z = v.co
+    v.co = G(x, 0.5 + z, y)
+new_obj('cedar_trunk', bm, mat('CedarBark', (0.3, 0.2, 0.14, 1), 0.9))
+layers = []
+random.seed(7)
+for k in range(16):
+    t = k / 15
+    y = 0.28 + t * 0.72
+    r = 0.11 * (1 - t) ** 0.85 + 0.012
+    cb = bmesh.new()
+    bmesh.ops.create_cone(cb, cap_ends=True, segments=9, radius1=r, radius2=r * 0.15, depth=0.09 + 0.04 * (1 - t))
+    for v in cb.verts:
+        x, yy, z = v.co
+        # 枝先が垂れて、ふちがぎざぎざ
+        j = 1 + 0.25 * math.sin(math.atan2(yy, x) * 5 + k * 1.7)
+        v.co = G(x * j + random.uniform(-0.006, 0.006), y + z * 0.5 - (0.02 if (x * x + yy * yy) > r * r * 0.5 else 0), yy * j)
+    layers.append(new_obj('cl', cb))
+join('cedar_crown', layers, mat('CedarLeaf', (0.1, 0.16, 0.08, 1), 0.9))
+smooth_shade(bpy.data.objects['cedar_crown'], 50)
+
+# ================================================================ 空き缶入れ：白い樹脂の箱と、丸い投入口のふた
+bb = box_bm(0, 0.33, 0, 0.36, 0.66, 0.3)
+binO = new_obj('bin_white', bb, mat('BinWhite', (0.85, 0.85, 0.82, 1), 0.5))
+bevel(binO, 0.04, segments=4)
+lid = bmesh.new()
+bmesh.ops.create_uvsphere(lid, u_segments=20, v_segments=10, radius=0.17)
+for v in lid.verts:
+    x, y, z = v.co
+    v.co = G(x * 1.02, 0.66 + max(0.0, z) * 0.5, y * 0.85)
+lo = new_obj('lid', lid)
+boolean(lo, cutter_cyl('hole', 0, 0.72, -0.13, 0.055, 0.2))
+join('bin_lid', [lo], mat('BinLid', (0.8, 0.8, 0.78, 1), 0.45))
 
 # ================================================================ 書き出し
 for o in scene.objects:

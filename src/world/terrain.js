@@ -141,14 +141,24 @@ function meadowHeightAt(x, z) {
 export const CURB_Z = -0.95;   // 歩道の縁石（これより北が車道）
 export const SIDEWALK_Y = 0.15; // 歩道の高さ
 export const BUS_PATH_Z = 1.6; // 草原へ帰る踏み分け道（東）
+// バス停の道：停留所のあたりはまっすぐ、離れると森の中へゆるく曲がり、西は上り坂になる
+// （路面・白線・ガードレール・電柱・バスの走る道すじは、すべてこの中心線に沿わせる）
+export function roadBend(x) {
+  const s = smoothstep(18, 110, Math.abs(x));
+  return x < 0 ? -26 * s * s : 16 * s * s;
+}
+export function roadRise(x) {
+  return 3.2 * smoothstep(25, 130, -x);
+}
 function busHeightAt(x, z) {
-  const hills = meadowHeightAt(x, z) - 1.0;
+  const zr = z - roadBend(x); // 道に沿った座標（道の中心線からの距離）
+  const hills = meadowHeightAt(x, zr) - 1.0;
   // 遠くの尾根を道が切り通すところは、法面をゆるく（壁のように切り立たないように）
-  const road = 1 - smoothstep(5, 16 + Math.abs(x) * 0.25, Math.abs(z + 4));
+  const road = 1 - smoothstep(5, 16 + Math.abs(x) * 0.25, Math.abs(zr + 4));
   const flat = Math.max(1 - smoothstep(10, 30, Math.hypot(x, z)), road);
-  // 車道の下は低く（舗装の板の下に隠れる）、歩道のうしろの草地は歩道と同じくらいの高さ
-  const base = -0.03 + 0.16 * smoothstep(0.55, 0.9, z) + 0.05 * smoothstep(-8.2, -8.8, z);
-  return hills * (1 - flat) + (base + nFine(x * 0.4, z * 0.4) * 0.03 * smoothstep(0.9, 2, z)) * flat;
+  // 車道の下は低く（舗装の板の下に隠れる）、道のわきの草地は乗り場の床と同じくらいの高さ
+  const base = -0.03 + 0.16 * smoothstep(0.55, 0.9, zr) + 0.05 * smoothstep(-8.2, -8.8, zr) + roadRise(x);
+  return hills * (1 - flat) + (base + nFine(x * 0.4, z * 0.4) * 0.03 * smoothstep(0.9, 2, zr)) * flat;
 }
 
 export function heightAt(x, z) {
@@ -184,7 +194,8 @@ function groundColor(x, z, h, ny, c) {
     c.lerp(cMThatch, (1 - smoothstep(4, 9, r)) * (0.6 + 0.25 * nFine(x * 3, z * 3)));
     c.lerp(cDirt, activeMap === 'busstop' ? 0.25 : smoothstep(0.35, 0.1, h)); // バス停の草地は平らで低いが、土の色は控えめに
     // バス停のうしろの森：落ち葉と湿った土の林床
-    if (activeMap === 'busstop') c.lerp(cMud, smoothstep(3.0, 5.0, z) * (1 - smoothstep(60, 90, r)) * (0.75 + 0.25 * nFine(x * 2, z * 2)));
+    // 道の両側の杉林：落ち葉と湿った土の林床
+    if (activeMap === 'busstop') { const zr = z - roadBend(x); c.lerp(cMud, Math.max(smoothstep(3.0, 5.0, zr), smoothstep(-10.5, -12.5, zr)) * (1 - smoothstep(60, 90, r)) * (0.75 + 0.25 * nFine(x * 2, z * 2))); }
     c.lerp(cRock, smoothstep(0.82, 0.62, ny));
     return c;
   }
@@ -355,7 +366,7 @@ export function createTerrain(detail, { innerSeg = 512, photos = null } = {}) {
     let d = (activeMap === 'meadow' ? smoothstep(0.1, 0.4, h) : activeMap === 'busstop' ? 1 : smoothstep(0.03, 0.08, h)) * smoothstep(0.72, 0.9, ny);
     if (activeMap === 'city') d = 0;
     // バス停：車道と歩道には生えない
-    if (activeMap === 'busstop') d *= Math.max(smoothstep(0.8, 1.15, z), smoothstep(-8.0, -8.6, z)) * (1 - 0.8 * smoothstep(3.0, 5.0, z) * (1 - smoothstep(60, 90, r)));
+    if (activeMap === 'busstop') { const zr = z - roadBend(x); d *= Math.max(smoothstep(-0.95, -0.75, zr), smoothstep(-8.0, -8.6, zr)) * (1 - 0.8 * Math.max(smoothstep(3.0, 5.0, zr), smoothstep(-10.5, -12.5, zr)) * (1 - smoothstep(60, 90, r))); }
     d *= 0.55 + 0.45 * smoothstep(-0.35, 0.35, fbm2(nCol, x * (meadow ? 0.07 : 0.6), z * (meadow ? 0.07 : 0.6), 2));
     d *= meadow ? 1 - smoothstep(80, 130, r) : 1 - smoothstep(6, 9, r);
     if (!meadow) d = Math.max(d, 0) * (1 - gravelFactor(x, z)) * (1 - 0.85 * pathFactor(x, z));

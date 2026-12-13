@@ -3,14 +3,16 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../noise.js';
 import { tileNoise } from '../textures.js';
-import { heightAt, CURB_Z, SIDEWALK_Y, BUS_PATH_Z, stampGrass } from './terrain.js';
+import { heightAt, CURB_Z, SIDEWALK_Y, BUS_PATH_Z, stampGrass, roadBend, roadRise } from './terrain.js';
 import { MovingPart } from '../collision.js';
 
 const ROAD_Y = 0.0;          // 車道の面
 const ROAD_FAR = -8.3;       // 車道の向こう側の端
-const WALK_BACK = 0.85;      // 歩道のうしろの端
-export const STOP_X = 0.55;  // バス停の標識（バスの中ドアがここに来る）
-export const VM = { x: -2.3, z: 0.45, w: 1.0, h: 1.83, d: 0.7 }; // 自動販売機
+// 乗り場の床（待合小屋の下のコンクリート、一段高い）と、その上のもの
+const PAD = { x0: -3.95, x1: 2.0, back: 2.5 };
+export const STOP_X = 1.25;  // バス停の標識（バスの中ドアがここに来る）
+const SHELTER = { x: -0.9, z: 0.85 }; // 待合小屋（床の前の中央）
+export const VM = { x: -2.85, z: 0.45, w: 1.0, h: 1.83, d: 0.7 }; // 自動販売機（小屋の西どなり）
 
 function canvasTex(w, h, draw, { srgb = true, repeat = null } = {}) {
   const c = document.createElement('canvas');
@@ -57,47 +59,181 @@ function box(w, h, d, x, y, z) {
 }
 
 // --- 道路と歩道 ---
+// 道の中心線に沿った帯（x0..x1、道の中心からの距離 z0..z1、高さ y）。u は x 方向に実寸（m）
+function ribbon(x0, x1, segs, z0, z1, y) {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const x = x0 + (x1 - x0) * i / segs, bz = roadBend(x), by = roadRise(x) + y;
+    pos.push(x, by, bz + z0, x, by, bz + z1);
+    uv.push(x, 0, x, 1);
+    if (i < segs) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// 断面 prof（[道の中心からの距離のずれ, 高さ]）を道に沿って掃引する（ガードレールの波板など）
+function sweep(prof, x0, x1, step, zOff, y0) {
+  const pos = [], idx = [];
+  const n = prof.length;
+  let rings = 0;
+  for (let x = x0; x <= x1 + 1e-6; x += step, rings++) {
+    const bz = roadBend(x) + zOff, by = roadRise(x) + y0;
+    const d = (roadBend(x + 0.1) - roadBend(x - 0.1)) / 0.2;
+    const nx = -d / Math.hypot(1, d), nz = 1 / Math.hypot(1, d); // 道に直交する水平の向き
+    for (const [dz, dy] of prof) pos.push(x + nx * dz, by + dy, bz + nz * dz);
+  }
+  for (let r = 0; r + 1 < rings; r++) for (let k = 0; k + 1 < n; k++) {
+    const a = r * n + k, b = a + 1, c = a + n, e = c + 1;
+    idx.push(a, c, b, b, c, e);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// 道の向き（x の増える方への接線の、y 軸まわりの角度）
+const roadYaw = (x) => -Math.atan((roadBend(x + 0.1) - roadBend(x - 0.1)) / 0.2);
+
+// --- 道路と乗り場 ---
 function createRoad(scene, colliders) {
   const asphalt = grainTex(31, 92, 46, { cracks: 10 });
-  asphalt.repeat.set(60, 2);
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.95, color: 0x9a9894, envMapIntensity: 0.35 });
-  const W = 400, D = CURB_Z - ROAD_FAR;
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2).translate(0, ROAD_Y, (CURB_Z + ROAD_FAR) / 2), roadMat);
+  asphalt.repeat.set(1 / 6.5, 1);
+  const roadMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, color: 0xc4c2bc, envMapIntensity: 0.35 });
+  const road = new THREE.Mesh(ribbon(-200, 200, 400, ROAD_FAR, CURB_Z, ROAD_Y), roadMat);
   road.receiveShadow = true;
   scene.add(road);
   colliders.push(road);
-  // 白線：端の実線と、真ん中の破線（少しかすれて）
+  // 白線：両端の実線と、真ん中の破線（少しかすれて）。道の曲がりに沿う
   const lineTex = canvasTex(256, 32, (g, w, h) => {
     g.fillStyle = '#ebe9e2'; g.fillRect(0, 0, w, h);
     const rnd = mulberry32(5);
     for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(90,90,90,${rnd() * 0.5})`; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
-  }, { repeat: [40, 1] });
+  });
+  lineTex.wrapS = THREE.RepeatWrapping; lineTex.repeat.set(1 / 10, 1);
   const lineMat = new THREE.MeshStandardMaterial({ map: lineTex, roughness: 0.85, color: 0xb4b2ac, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -2 });
-  const lines = [];
-  for (const z of [CURB_Z - 0.28, ROAD_FAR + 0.3]) lines.push(new THREE.PlaneGeometry(W, 0.15).rotateX(-Math.PI / 2).translate(0, ROAD_Y + 0.002, z));
+  const lines = [ribbon(-200, 200, 400, CURB_Z - 0.36, CURB_Z - 0.22, ROAD_Y + 0.002), ribbon(-200, 200, 400, ROAD_FAR + 0.22, ROAD_FAR + 0.36, ROAD_Y + 0.002)];
   const cz = (CURB_Z + ROAD_FAR) / 2;
-  for (let x = -W / 2; x < W / 2; x += 10) lines.push(new THREE.PlaneGeometry(5, 0.15).rotateX(-Math.PI / 2).translate(x + 2.5, ROAD_Y + 0.002, cz));
+  for (let x = -200; x < 200; x += 10) lines.push(ribbon(x, x + 5, 5, cz - 0.07, cz + 0.07, ROAD_Y + 0.002));
   const lm = new THREE.Mesh(mergeGeometries(lines), lineMat);
   lm.receiveShadow = true;
   scene.add(lm);
+  // 補修のあと：色の濃いアスファルトの継ぎはぎ
+  const patchMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.85, transparent: true, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -1 });
+  const rnd = mulberry32(44);
+  const patches = [];
+  for (let k = 0; k < 7; k++) {
+    const x = -14 + rnd() * 30, w = 0.8 + rnd() * 1.8, z0 = ROAD_FAR + 0.6 + rnd() * 5;
+    patches.push(ribbon(x, x + w, 3, z0, z0 + 0.5 + rnd() * 1.3, ROAD_Y + 0.001));
+  }
+  scene.add(new THREE.Mesh(mergeGeometries(patches), patchMat));
 
-  // 縁石と歩道（バス停のまわりだけ歩道、その先は草地が車道に接する）
-  const conc = grainTex(57, 150, 30, { cracks: 3, joints: 2 });
-  conc.repeat.set(7, 1);
-  const concMat = new THREE.MeshStandardMaterial({ map: conc, roughness: 0.95, color: 0xa8a49b, envMapIntensity: 0.3 });
+  // 乗り場：待合小屋の下のコンクリートの床と縁石（ここだけ一段高い）
+  const conc = grainTex(57, 150, 30, { cracks: 4, joints: 2 });
+  conc.repeat.set(3, 1);
+  const concMat = new THREE.MeshStandardMaterial({ map: conc, roughness: 0.95, color: 0x8e8a82, envMapIntensity: 0.3 });
   const curbTex = grainTex(77, 165, 26, { joints: 1 });
-  curbTex.repeat.set(16, 1);
-  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.9, color: 0xb0ada4, envMapIntensity: 0.3 });
-  const L = 14;
-  const walk = new THREE.Mesh(box(L, 0.2, WALK_BACK - (CURB_Z + 0.15), 0, SIDEWALK_Y - 0.1, (WALK_BACK + CURB_Z + 0.15) / 2), concMat);
-  const curb = new THREE.Mesh(box(L + 0.3, 0.24, 0.15, 0, SIDEWALK_Y + 0.02 - 0.12, CURB_Z + 0.075), curbMat);
-  // 歩道の切れ目にも縁石（両端）
-  const ends = [-1, 1].map((s) => new THREE.Mesh(box(0.15, 0.24, WALK_BACK - CURB_Z, s * (L / 2 + 0.075), SIDEWALK_Y + 0.02 - 0.12, (WALK_BACK + CURB_Z) / 2), curbMat));
-  // 草地と車道の境：低い縁石がずっと続く
-  const edge = new THREE.Mesh(box(W, 0.14, 0.14, 0, 0.05, CURB_Z + 0.07), curbMat);
-  for (const m of [walk, curb, ...ends, edge]) { m.castShadow = m.receiveShadow = true; scene.add(m); colliders.push(m); }
-  // 歩道の上は草を抜く（すき間から少しだけ）
-  for (let x = -L / 2 - 0.3; x <= L / 2 + 0.3; x += 0.25) stampGrass(x, 0.3, 0.7, 0.04);
+  curbTex.repeat.set(5, 1);
+  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.9, color: 0x9a978e, envMapIntensity: 0.3 });
+  const X0 = PAD.x0, X1 = PAD.x1, L = X1 - X0, cx = (X0 + X1) / 2;
+  const pad = new THREE.Mesh(box(L, 0.2, PAD.back - (CURB_Z + 0.15), cx, SIDEWALK_Y - 0.1, (PAD.back + CURB_Z + 0.15) / 2), concMat);
+  const curb = new THREE.Mesh(box(L + 0.3, 0.24, 0.15, cx, SIDEWALK_Y + 0.02 - 0.12, CURB_Z + 0.075), curbMat);
+  const ends = [X0 - 0.075, X1 + 0.075].map((x) => new THREE.Mesh(box(0.15, 0.24, PAD.back - CURB_Z, x, SIDEWALK_Y + 0.02 - 0.12, (PAD.back + CURB_Z) / 2), curbMat));
+  for (const m of [pad, curb, ...ends]) { m.castShadow = m.receiveShadow = true; scene.add(m); colliders.push(m); }
+  // 床の上は草を抜く（すき間から少しだけ）
+  for (let x = X0 - 0.2; x <= X1 + 0.2; x += 0.25) for (let z = CURB_Z + 0.3; z < PAD.back; z += 0.5) stampGrass(x, z, 0.45, 0.04);
+}
+
+function createRoadside(scene, colliders, street) {
+  const M = {
+    pole_concrete: new THREE.MeshStandardMaterial({ color: 0x8a8884, roughness: 0.85 }),
+    pole_steel: new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 0.6, metalness: 0.5 }),
+    pole_insulator: new THREE.MeshStandardMaterial({ color: 0xd8d6d0, roughness: 0.25 }),
+    pole_transformer: new THREE.MeshStandardMaterial({ color: 0x8a8e92, roughness: 0.5, metalness: 0.3 }),
+    pole_lamp: new THREE.MeshStandardMaterial({ color: 0xcfd4d6, roughness: 0.3 }),
+  };
+  const lampMat = M.pole_lamp.clone(); // 手前の電柱の街灯（夕方から点いている）
+  const addPole = (x, zOff, flip, transformer, lamp = M.pole_lamp) => {
+    const g = new THREE.Group();
+    g.position.set(x, roadRise(x) + 0.04, roadBend(x) + zOff);
+    g.rotation.y = roadYaw(x) + (flip ? Math.PI : 0);
+    for (const [n, m] of Object.entries(M)) {
+      if (n === 'pole_transformer' && !transformer) continue;
+      const o = street.getObjectByName(n).clone();
+      o.material = n === 'pole_lamp' ? lamp : m; o.castShadow = true;
+      g.add(o);
+    }
+    scene.add(g);
+    g.updateMatrixWorld(true);
+    colliders.push(g.children[0]);
+    return g;
+  };
+  // 向こう側の電柱（約30mおき、道に沿って）
+  const tops = [];
+  for (let x = -135; x <= 135; x += 30) {
+    const g = addPole(x + 7, ROAD_FAR - 0.7, true, Math.abs(x) % 60 === 15);
+    tops.push([-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(g.matrixWorld)));
+  }
+  // 手前の電柱：待合小屋の西。変圧器と、道路へ張り出した街灯（夕方の今はもう点いている）
+  const near = addPole(-5.4, CURB_Z + 0.55, false, true, lampMat);
+  const lampLight = new THREE.PointLight(0xffe2b8, 0, 22, 1.3);
+  lampLight.position.copy(new THREE.Vector3(0, 6.3, -1.45).applyMatrix4(near.matrixWorld));
+  scene.add(lampLight);
+  const nearTops = [-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(near.matrixWorld));
+  const wires = [];
+  const sag = (a, b, s) => {
+    const pts = Array.from({ length: 17 }, (_, j) => { const t = j / 16; return a.clone().lerp(b, t).add(new THREE.Vector3(0, -s * 4 * t * (1 - t), 0)); });
+    wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.012, 4));
+  };
+  for (let k = 0; k + 1 < tops.length; k++) tops[k].forEach((a, i) => sag(a, tops[k + 1][i], 0.9));
+  // 手前の電柱から、道を横切って向こうの電柱へ（何本も）
+  const across = tops[4];
+  nearTops.forEach((a, i) => { sag(a, across[2 - i], 1.2 + i * 0.2); sag(a, tops[3][2 - i], 1.4); });
+  scene.add(new THREE.Mesh(mergeGeometries(wires), new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.6 })));
+  // ガードレール：波板と支柱。向こう側は道に沿ってずっと、手前は乗り場の前をあける
+  const ws = [[0, 0], [0.03, 0.04], [0.0, 0.09], [0.03, 0.14], [0.0, 0.18], [0.008, 0.18], [0.038, 0.14], [0.008, 0.09], [0.038, 0.04], [0.008, 0.0]];
+  const galv = new THREE.MeshStandardMaterial({ color: 0xb4b8ba, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide });
+  const rails = [], posts = [];
+  const rail = (x0, x1, zOff, sign) => {
+    rails.push(sweep(ws.map(([z, y]) => [z * sign, y]), x0, x1, 1, zOff, 0.55));
+    for (let x = x0; x <= x1; x += 2) {
+      const p = new THREE.CylinderGeometry(0.05, 0.05, 0.75, 8).translate(x, roadRise(x) + 0.37, roadBend(x) + zOff + sign * 0.06);
+      const pn = p.toNonIndexed(); pn.deleteAttribute('uv'); // 波板（UV なし）とそろえる
+      posts.push(pn);
+      if (Math.abs(x) < 12) colliders.push(new THREE.Mesh(p));
+    }
+  };
+  rail(-150, 150, ROAD_FAR - 0.25, -1);
+  rail(PAD.x1 + 0.5, 60, CURB_Z + 0.32, 1);
+  rail(-60, -6.2, CURB_Z + 0.32, 1);
+  const gr = new THREE.Mesh(mergeGeometries([...rails.map((r) => r.toNonIndexed()), ...posts]), galv);
+  gr.castShadow = gr.receiveShadow = true;
+  scene.add(gr);
+  // 手前のガードレールの端の、丸く曲げた袖
+  // カーブミラー：手前の電柱のそば、オレンジの支柱に丸い凸面鏡
+  const orange = new THREE.MeshStandardMaterial({ color: 0xd8641e, roughness: 0.5 });
+  const mg = new THREE.Group();
+  mg.position.set(-6.1, heightAt(-6.1, CURB_Z + 0.4), CURB_Z + 0.4);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 2.6, 12).translate(0, 1.3, 0), orange);
+  const head = new THREE.Group();
+  head.position.set(0, 2.55, 0);
+  head.rotation.y = 0.9; // 曲がった先から来る車を映す向き
+  head.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 10, 32), orange));
+  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 16, 0, Math.PI * 2, 0, 0.5).rotateX(-Math.PI / 2).translate(0, 0, -0.52),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.04, envMapIntensity: 2.5 })));
+  head.add(new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.03, 32).rotateX(Math.PI / 2).translate(0, 0, -0.05), orange));
+  mg.add(post, head);
+  mg.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  scene.add(mg);
+  mg.updateMatrixWorld(true);
+  colliders.push(post);
+  return { lampMat, lampLight };
 }
 
 // --- バス停の標識：丸い看板、時刻表、重しの台 ---
@@ -145,7 +281,7 @@ function createSign(scene, colliders, street) {
 // --- ベンチ：日焼けした木の板と、さびた脚 ---
 function createBench(scene, colliders, street) {
   const g = new THREE.Group();
-  g.position.set(-0.75, SIDEWALK_Y, 0.42);
+  g.position.set(0.05, SIDEWALK_Y, 0.32); // 待合小屋の前
   const woodTex = canvasTex(256, 64, (c, w, h) => {
     const rnd = mulberry32(21);
     c.fillStyle = '#8a7558'; c.fillRect(0, 0, w, h);
@@ -263,12 +399,11 @@ export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y =
     box(0.16, 0.012, 0.035, toX(432), toY(870), fz - 0.015),
   ]), rim);
   // 横の空き缶入れ
+  // 白い樹脂の空き缶入れ（丸い投入口のふた、Blender 製）
   const bin = new THREE.Group();
-  const binMat = new THREE.MeshStandardMaterial({ color: 0x3f7f4d, roughness: 0.55 });
-  bin.add(new THREE.Mesh(box(0.36, 0.62, 0.32, 0, 0.31, 0), binMat));
-  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20).translate(0, 0.5, -0.161).rotateY(0), new THREE.MeshBasicMaterial({ color: 0x0d0d0d }));
-  hole.geometry.rotateY(Math.PI); hole.position.z = -0.322;
-  bin.add(hole);
+  const binBody = street.getObjectByName('bin_white').clone(); binBody.material = new THREE.MeshStandardMaterial({ color: 0xc8c8c2, roughness: 0.5 });
+  const binLid = street.getObjectByName('bin_lid').clone(); binLid.material = new THREE.MeshStandardMaterial({ color: 0xbcbcb6, roughness: 0.45 });
+  bin.add(binBody, binLid);
   bin.position.set(-(VM.w / 2 + 0.24), 0, -0.1);
   for (const m of [main, panel, glass, lever, outlet, ...bin.children]) { m.castShadow = m !== glass; m.receiveShadow = true; }
   g.add(main, panel, glass, lever, outlet, bin);
@@ -291,6 +426,7 @@ export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y =
 // --- バス：遠くから来て停まり、ドアを開けて待ち、また走り去る ---
 const BUS = { L: 9.0, W: 2.3, H: 3.05, clear: 0.21 }; // 裾は低め：縁石から跳べば届く
 const BUS_Z = CURB_Z - 0.03 - BUS.W / 2;
+const _t = new THREE.Vector3(), _u = new THREE.Vector3(), _s = new THREE.Vector3();
 const DOOR_Z = BUS.W / 2 - 0.03; // 戸袋のへこみの中 // 車線の中の位置（左側を歩道に寄せる）
 
 function busDestTexture() {
@@ -387,7 +523,8 @@ function createBusModel({ night = false, street }) {
 
 // z：車線の位置、stopX：停まる位置、t0：時間割のどこから始めるか、once：一度走り去ったらもう来ない
 export class Bus {
-  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false, night = false, street } = {}) {
+  constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false, night = false, street, road = false } = {}) {
+    this.road = road; // バス停の道（曲がりと上り）に沿って走る
     this.z = z; this.stopX = stopX; this.once = once;
     const { group, door, wheels, colMeshes } = createBusModel({ night, street }); // 夜は車内灯の明るい窓
     this.group = group; this.door = door; this.wheels = wheels;
@@ -409,10 +546,17 @@ export class Bus {
 
   place(x) {
     this.x = x;
-    const y = ROAD_Y - 0.08 * this.kneel;
-    this.group.position.set(x, y, this.z);
+    // 道の中心線に沿って：位置は曲がりと上りに、向きは道の接線に合わせる
+    const fx = Math.max(-195, Math.min(195, x));
+    const y = ROAD_Y + (this.road ? roadRise(fx) : 0) - 0.08 * this.kneel;
+    const z = this.z + (this.road ? roadBend(fx) : 0);
+    const dz = this.road ? (roadBend(fx + 0.5) - roadBend(fx - 0.5)) : 0, dy = this.road ? (roadRise(fx + 0.5) - roadRise(fx - 0.5)) : 0;
+    _t.set(1, dy, dz).normalize(); _u.set(0, 1, 0).addScaledVector(_t, -_t.y).normalize(); _s.crossVectors(_t, _u);
+    this._m.makeBasis(_t, _u, _s).setPosition(x, y, z);
+    this.group.position.set(x, y, z);
+    this.group.quaternion.setFromRotationMatrix(this._m);
     this.group.updateMatrixWorld(true);
-    this.part.setMatrix(this._m.makeTranslation(x, y, this.z));
+    this.part.setMatrix(this._m);
   }
 
   update(dt) {
@@ -454,79 +598,99 @@ export class Bus {
 }
 
 // 道路の付属物：向こう側の電柱と電線、ガードレール、歩道の端のカーブミラー
-function createRoadside(scene, colliders, street) {
-  // 電柱（夜の街と同じ Blender 製）。街灯の腕は道路へ向ける。夕方なので灯りはまだ点いていない
-  const M = {
-    pole_concrete: new THREE.MeshStandardMaterial({ color: 0x8a8884, roughness: 0.85 }),
-    pole_steel: new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 0.6, metalness: 0.5 }),
-    pole_insulator: new THREE.MeshStandardMaterial({ color: 0xd8d6d0, roughness: 0.25 }),
-    pole_transformer: new THREE.MeshStandardMaterial({ color: 0x8a8e92, roughness: 0.5, metalness: 0.3 }),
-    pole_lamp: new THREE.MeshStandardMaterial({ color: 0xcfd4d6, roughness: 0.3 }),
+
+// --- 待合小屋：木の骨組みとトタンの壁、片流れの屋根（Blender 製） ---
+function createShelter(scene, colliders, street) {
+  const g = new THREE.Group();
+  g.position.set(SHELTER.x, SIDEWALK_Y, SHELTER.z);
+  const mats = {
+    shelter_wood: new THREE.MeshStandardMaterial({ color: 0x8a7458, roughness: 0.85 }),
+    shelter_tin: new THREE.MeshStandardMaterial({ color: 0x7c868c, roughness: 0.5, metalness: 0.55, side: THREE.DoubleSide }),
+    shelter_roof: new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.75, metalness: 0.2 }),
   };
-  const zP = ROAD_FAR - 0.7;
-  const tops = [];
-  // 日が沈むと点く街灯（バス停にいちばん近い x = -8 の1本だけ光を落とす）
-  const lampLight = new THREE.PointLight(0xe4eeff, 0, 26, 1.2);
-  for (let x = -135; x <= 135; x += 30) {
-    const g = new THREE.Group();
-    g.position.set(x + 7, 0.04, zP);
-    g.rotation.y = Math.PI;
-    for (const [n, m] of Object.entries(M)) {
-      if (n === 'pole_transformer' && Math.abs(x) % 60 !== 15) continue; // 変圧器は1本おき
-      const o = street.getObjectByName(n).clone();
-      o.material = m; o.castShadow = true;
-      g.add(o);
-    }
-    scene.add(g);
-    g.updateMatrixWorld(true);
-    if (x === -15) { lampLight.position.copy(new THREE.Vector3(0, 6.3, -1.45).applyMatrix4(g.matrixWorld)); scene.add(lampLight); }
-    tops.push([-0.75, 0, 0.75].map((dz) => new THREE.Vector3(0, 9.44, dz).applyMatrix4(g.matrixWorld)));
+  for (const [n, m] of Object.entries(mats)) {
+    const o = street.getObjectByName(n).clone();
+    o.material = m; o.castShadow = o.receiveShadow = true;
+    g.add(o);
   }
-  const wires = [];
-  for (let k = 0; k + 1 < tops.length; k++) {
-    tops[k].forEach((a, i) => {
-      const b = tops[k + 1][i];
-      const pts = Array.from({ length: 17 }, (_, j) => { const t = j / 16; return a.clone().lerp(b, t).add(new THREE.Vector3(0, -0.9 * 4 * t * (1 - t), 0)); });
-      wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.012, 4));
-    });
-  }
-  scene.add(new THREE.Mesh(mergeGeometries(wires), new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.6 })));
-  // ガードレール（道路の向こう側）：波形の板と支柱
-  const prof = new THREE.Shape();
-  const ws = [[0, 0], [0.03, 0.04], [0.0, 0.09], [0.03, 0.14], [0.0, 0.18], [0.008, 0.18], [0.038, 0.14], [0.008, 0.09], [0.038, 0.04], [0.008, 0.0]];
-  ws.forEach(([z, y], i) => (i ? prof.lineTo(z, y) : prof.moveTo(z, y)));
-  const railLen = 300;
-  const rail = new THREE.ExtrudeGeometry(prof, { depth: railLen, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-railLen / 2, 0.55, ROAD_FAR - 0.25);
-  const galv = new THREE.MeshStandardMaterial({ color: 0xb4b8ba, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide });
-  const posts = [];
-  for (let x = -railLen / 2; x <= railLen / 2; x += 2) posts.push(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 8).translate(x, 0.37, ROAD_FAR - 0.19));
-  // 押し出しの板は index なし、円柱は index ありなので、そろえてから結合する
-  const gr = new THREE.Mesh(mergeGeometries([rail, ...posts].map((p) => (p.index ? p.toNonIndexed() : p))), galv);
-  gr.castShadow = gr.receiveShadow = true;
-  scene.add(gr);
-  // カーブミラー：歩道の東の端、オレンジの支柱に丸い凸面鏡
-  const orange = new THREE.MeshStandardMaterial({ color: 0xd8641e, roughness: 0.5 });
-  const mg = new THREE.Group();
-  mg.position.set(6.6, SIDEWALK_Y, CURB_Z + 0.35);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 2.6, 12).translate(0, 1.3, 0), orange);
-  const head = new THREE.Group();
-  head.position.set(0, 2.55, 0);
-  head.rotation.y = -0.9; // 東から来る車を映す向き
-  head.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 10, 32), orange));
-  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 16, 0, Math.PI * 2, 0, 0.5).rotateX(-Math.PI / 2).translate(0, 0, -0.52),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.04, envMapIntensity: 2.5 })));
-  head.add(new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.03, 32).rotateX(Math.PI / 2).translate(0, 0, -0.05), orange));
-  mg.add(post, head);
-  mg.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  scene.add(mg);
-  mg.updateMatrixWorld(true);
-  colliders.push(post);
-  return { lampMat: M.pole_lamp, lampLight };
+  scene.add(g);
+  g.updateMatrixWorld(true);
+  colliders.push(...g.children);
 }
 
-export function createBusStop(scene, colliders, { street }) {
+// 道の両側の杉林：まっすぐな幹と細長い円すいの樹冠（Blender 製の1本を並べる）
+function createCedars(scene, street, low) {
+  const n = low ? 260 : 560;
+  const rnd = mulberry32(73);
+  const trunk = new THREE.InstancedMesh(street.getObjectByName('cedar_trunk').geometry, new THREE.MeshStandardMaterial({ color: 0x4a3426, roughness: 0.95 }), n);
+  const crown = new THREE.InstancedMesh(street.getObjectByName('cedar_crown').geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  let k = 0;
+  for (let tries = 0; k < n && tries < n * 20; tries++) {
+    const x = -110 + rnd() * 200;
+    const far = rnd() < 0.45;
+    const zr = far ? -(11.5 + Math.pow(rnd(), 0.7) * 45) : 6 + Math.pow(rnd(), 0.7) * 45;
+    const z = roadBend(x) + zr;
+    if (!far && Math.abs(x) < 9 && zr < 10) continue; // 乗り場のうしろは、手前の広葉樹にまかせる
+    const H = 17 + rnd() * 14;
+    p.set(x, heightAt(x, z) - 0.4, z);
+    q.setFromEuler(e.set((rnd() - 0.5) * 0.03, rnd() * 6.28, (rnd() - 0.5) * 0.03));
+    sc.set(H * (0.9 + rnd() * 0.25), H, H * (0.9 + rnd() * 0.25));
+    m.compose(p, q, sc);
+    trunk.setMatrixAt(k, m); crown.setMatrixAt(k, m);
+    crown.setColorAt(k, c.setHSL(0.28 + rnd() * 0.05, 0.35, 0.16 + rnd() * 0.07));
+    k++;
+  }
+  trunk.count = crown.count = k;
+  for (const o of [trunk, crown]) { o.castShadow = true; o.receiveShadow = true; o.computeBoundingSphere(); scene.add(o); }
+}
+
+// 道ばたの紅葉：橙・赤・黄の葉の房を、低い木や茂みのように
+function createAutumn(scene, low) {
+  const tex = canvasTex(256, 256, (g, w, h) => {
+    const rnd = mulberry32(9);
+    g.clearRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) {
+      const x = 20 + rnd() * (w - 40), y = 20 + rnd() * (h - 40), r = 6 + rnd() * 10;
+      // 色づきはじめ：緑の残る葉に、橙・黄・くすんだ赤がまじる
+      g.fillStyle = ['#b8642a', '#9a3a22', '#c8902e', '#5a6a2a', '#7a7a30', '#a8562a', '#4a5a22'][Math.floor(rnd() * 7)];
+      g.save(); g.translate(x, y); g.rotate(rnd() * 6.28);
+      g.beginPath(); for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); g.lineTo(Math.cos(a + 0.6) * r * 0.45, Math.sin(a + 0.6) * r * 0.45); } g.fill();
+      g.restore();
+    }
+  });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 });
+  const bushes = low ? 22 : 45, cards = 24;
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, bushes * cards);
+  const rnd = mulberry32(17);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  let k = 0;
+  for (let b = 0; b < bushes; b++) {
+    const x = -70 + rnd() * 120;
+    const far = rnd() < 0.5;
+    const zr = far ? -(9.6 + rnd() * 3) : 2.8 + rnd() * 3;
+    if (!far && x > PAD.x0 - 1 && x < PAD.x1 + 1) continue;
+    const z = roadBend(x) + zr, h = 0.8 + rnd() * 3.5, R = 0.6 + h * 0.4;
+    const base = heightAt(x, z);
+    for (let i = 0; i < cards; i++) {
+      p.set(x + (rnd() - 0.5) * R * 2, base + h * (0.4 + rnd() * 0.8), z + (rnd() - 0.5) * R * 2);
+      q.setFromEuler(e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28));
+      const s = 0.9 + rnd() * 0.8;
+      mesh.setMatrixAt(k++, m.compose(p, q, sc.set(s, s, s)));
+    }
+  }
+  mesh.count = k;
+  mesh.castShadow = true;
+  mesh.computeBoundingSphere();
+  scene.add(mesh);
+}
+
+export function createBusStop(scene, colliders, { street, low = false }) {
   createRoad(scene, colliders);
   const roadside = createRoadside(scene, colliders, street);
+  createShelter(scene, colliders, street);
+  createCedars(scene, street, low);
+  createAutumn(scene, low);
   createSign(scene, colliders, street);
   createBench(scene, colliders, street);
   const vm = createVendingMachine(scene, colliders, { street });
@@ -546,18 +710,19 @@ export function createBusStop(scene, colliders, { street }) {
     scene.add(m); colliders.push(m);
     rocks.push({ x, z, r: 0.08 });
   }
-  rocks.push({ x: VM.x, z: VM.z, r: 0.45 }, { x: -0.75, z: 0.42, r: 0.35 }, { x: STOP_X, z: CURB_Z + 0.4, r: 0.12 });
+  rocks.push({ x: VM.x, z: VM.z, r: 0.45 }, { x: SHELTER.x, z: SHELTER.z + 0.8, r: 0.9 }, { x: 0.05, z: 0.32, r: 0.35 }, { x: STOP_X, z: CURB_Z + 0.4, r: 0.12 });
   return {
     vm,
     rocks,
     // 日の暮れ具合 u（0..1）：自販機の灯りが強まり、街灯が点く
     setEvening(u) {
       vm.front.emissiveIntensity = 0.5 + 0.6 * u;
-      const on = THREE.MathUtils.smoothstep(u, 0.5, 0.62);
-      roadside.lampMat.emissive.set(0xdfeeff);
-      roadside.lampMat.emissiveIntensity = 1.4 * on;
-      roadside.lampLight.intensity = 9.0 * on;
+      // 手前の街灯は夕方のうちから点いていて、暮れるほど明るく見える
+      const on = 0.5 + 0.5 * THREE.MathUtils.smoothstep(u, 0.4, 0.65);
+      roadside.lampMat.emissive.set(0xffe6c0);
+      roadside.lampMat.emissiveIntensity = 1.6 * on;
+      roadside.lampLight.intensity = 6.0 * on;
     },
-    makeBus: (world, sfx) => new Bus(scene, world, sfx, { street }),
+    makeBus: (world, sfx) => new Bus(scene, world, sfx, { street, road: true }),
   };
 }

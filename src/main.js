@@ -10,7 +10,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { globalUniforms, SUN_DIR } from './shared.js';
 import { makeGroundDetail, makeRockDetail, makeWaterNormals, makeBark, makeLeafTexture, makeBlobTexture } from './textures.js';
-import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor, pondDistance, CURB_Z, SIDEWALK_Y, BUS_PATH_Z } from './world/terrain.js';
+import { createTerrain, buildGrassTexture, heightAt, WATER_Y, setActiveMap, pathFactor, pondDistance, CURB_Z, SIDEWALK_Y, BUS_PATH_Z, roadBend } from './world/terrain.js';
 import { createGrass } from './world/grass.js';
 import { createTrees, createMushroomsAt } from './world/trees.js';
 import { loadPondPhotos, loadLeafCluster, loadPlants, loadPBR } from './photoTextures.js';
@@ -175,8 +175,8 @@ async function init() {
   // バス停（夕方）：低い橙の日差しと、藍色の空からの弱い光。人工物が空の照り返しで白く浮かないよう環境光は弱く
   if (DUSK) {
     sun.intensity = 3.4; sun.color.set(0xff9c58);
-    scene.environmentIntensity = 0.12; hemi.intensity = 1.6; hemi.color.set(0x8c98c8); hemi.groundColor.set(0x5e4632);
-    renderer.toneMappingExposure = 0.95;
+    scene.environmentIntensity = 0.12; hemi.intensity = 1.9; hemi.color.set(0xa0a0c4); hemi.groundColor.set(0x6a5034);
+    renderer.toneMappingExposure = 1.05;
     scene.fog = new THREE.FogExp2(0x8a6c70, 0.0045); // 逆光の山は暗いシルエットに、うっすら紫がかった霞み
   }
   if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、ひと気のないバス停。ときどき、バスが来る。';
@@ -288,14 +288,15 @@ async function init() {
   } else {
     await progress(0.5, 'バス停をつくっています…');
     street = (await new GLTFLoader().loadAsync('./models/street.glb')).scene;
-    busStop = createBusStop(scene, colliders, { street });
+    busStop = createBusStop(scene, colliders, { street, low: LOW });
     // ベンチのうしろは森：手前に枝を張った木、その奥に遠景の森（車道の向こうには置かない）
     await progress(0.58, '森を育てています…');
     const [barkPhoto, leafCluster] = await Promise.all([loadPBR('bark_willow_02', 2.15), loadLeafCluster()]);
     createTrees(scene, colliders, {
       bark: { ...bark, photo: barkPhoto }, leafTex: makeLeafTexture(), photoLeaves: leafCluster, avoid: [], sunDir: SUN_DIR, low: LOW,
       spots: [{ x: -1.6, z: 4.8 }, { x: 2.3, z: 5.4 }, { x: -5.2, z: 5.0 }, { x: 5.6, z: 4.9 }, { x: 0.4, z: 8.2 }, { x: -3.4, z: 8.6 }, { x: 3.9, z: 9.0 }, { x: -7.6, z: 7.6 }, { x: 8.2, z: 7.8 }],
-      mushrooms: false, trunkScale: 0.45, forestR: [6, 55], forestKeep: (x, z) => z > 5.5 + Math.abs(x) * 0.02 && Math.abs(x) < 50,
+      // 奥の森は道の両側に（道の中心線からの距離で判定）。向こう側は道に迫る
+      mushrooms: false, trunkScale: 0.45, forestR: [6, 55], forestKeep: (x, z) => { const zr = z - roadBend(x); return (zr > 5.5 || zr < -12) && Math.abs(x) < 50; },
     });
     createClouds(scene, { tint: 0xffb48a, scale: 0.8 });
     minimap = createMinimap(document.getElementById('minimap'), { range: 4.5, rocks: busStop.rocks, road: CURB_Z });
@@ -602,10 +603,10 @@ async function init() {
     U.uHorizon.value.lerpColors(dusk.hz0, dusk.hz1, e);
     U.uZenith.value.lerpColors(dusk.zn0, dusk.zn1, e);
     U.uHalo.value.lerpColors(dusk.ha0, dusk.ha1, e);
-    hemi.intensity = 1.6 - 0.95 * e;
+    hemi.intensity = 1.9 - 1.15 * e;
     hemi.color.lerpColors(dusk.hemi0, dusk.hemi1, e);
     scene.fog.color.lerpColors(dusk.fog0, dusk.fog1, e);
-    renderer.toneMappingExposure = 0.95 + 0.15 * e;
+    renderer.toneMappingExposure = 1.05 + 0.1 * e;
     // 入道雲も夕日が当たらなくなり、暮れ色に沈む
     for (const c of dusk.clouds) c.material.color.lerpColors(dusk.cloud0, dusk.cloud1, THREE.MathUtils.smoothstep(u, 0.25, 0.85));
     busStop.setEvening(u);
