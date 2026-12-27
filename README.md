@@ -61,3 +61,9 @@ forest_leaves_02 / forest_ground_04 / mossy_rock（Rob Tuytel）、ganges_river_
 `npm run dev` を起動した状態で `npm run playtest`（Chrome を使用）。決まった道順をカエルに自動で歩かせ、
 引っかかり・地面の下へのすり抜け・目的地に届かない・エラー・FPS を記録し、決まった構図を撮影します。
 結果は `tools/playtest/out/report.json` とスクリーンショット。シナリオ名を渡すと一部だけ実行できます（例: `npm run playtest -- slide,tunnel`）。
+
+## ライセンス
+
+- ソースコード（Blender のモデル生成スクリプトを含む）: [MIT](LICENSE)
+- オリジナルの 3D モデル・テクスチャ（`frog.glb`・`plants.glb`・`street.glb`・`textures/plants/`）: [CC0 1.0](LICENSE-ASSETS.md)
+- Poly Haven・ambientCG の素材（`rocks.glb`・写真テクスチャ・`leaf_cluster/`）: 元の作者による CC0。出典は [LICENSE-ASSETS.md](LICENSE-ASSETS.md) を参照
