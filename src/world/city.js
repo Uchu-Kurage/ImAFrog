@@ -164,6 +164,12 @@ function createPuddles(scene, low) {
   });
   r.material.transparent = true;
   r.material.depthWrite = false;
+  // 軽量設定（スマホ）では映り込みを1フレームおきに描き直す（ゆっくり揺れる水面なので目立たず、負荷は半分）
+  if (low) {
+    const draw = r.onBeforeRender;
+    let frame = 0;
+    r.onBeforeRender = function (...args) { if ((frame++ & 1) === 0) draw.apply(this, args); };
+  }
   r.position.set(0, 0.004, (Z0 + Z1) / 2);
   r.renderOrder = 1;
   scene.add(r);
@@ -294,6 +300,9 @@ function stripeTex(a, b) {
   if (!awningTex[key]) awningTex[key] = canvasTex(256, 64, (g, w, h) => { for (let x = 0; x < w; x += 32) { g.fillStyle = (x / 32) % 2 ? a : b; g.fillRect(x, 0, 32, h); } g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, h - 10, w, 10); });
   return awningTex[key];
 }
+// 水たまりの映り込みには描かない小物（描画の負荷を減らす。layer 1 はメインのカメラだけが映す）
+const noReflect = (o) => { o.traverse((c) => c.layers.set(1)); return o; };
+
 function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.6, metalness: 0.3 });
   const out = (d) => fz - side * d; // 壁から通りへ d だけ出た位置
@@ -304,7 +313,7 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
   parts.push(box(w - 0.06, 0.62, 0.26, cx, 2.76, out(0.13)));
   const frame = new THREE.Mesh(mergeGeometries(parts), dark);
   frame.castShadow = frame.receiveShadow = true;
-  scene.add(frame); colliders.push(frame);
+  scene.add(noReflect(frame)); colliders.push(frame);
   const sg = new THREE.PlaneGeometry(w - 0.12, 0.55).rotateY(rot).translate(cx, 2.76, out(0.265));
   const uv = sg.attributes.uv;
   for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - 0.55 / 3 + uv.getY(k) * 0.55 / 3);
@@ -315,7 +324,7 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
     const aw = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 0.75).rotateX(side > 0 ? -1.0 : 1.0).rotateY(rot).translate(cx, 2.3, out(0.55)),
       new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.8 }));
     aw.castShadow = true;
-    scene.add(aw);
+    scene.add(noReflect(aw));
   } else if (shop.kind === 'yakitori' || shop.kind === 'snack' || shop.kind === 'bar') {
     const col = shop.kind === 'yakitori' ? '#e8dcc0' : shop.kind === 'snack' ? '#5a1a3a' : '#141414';
     const ink = shop.kind === 'yakitori' ? '#2a1a0a' : '#f0e0e8';
@@ -326,7 +335,7 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
     nm.position.set(cx + (rnd() - 0.5) * (w - nw - 0.4), 2.42, out(0.05));
     nm.rotation.y = rot;
     nm.castShadow = true;
-    scene.add(nm);
+    scene.add(noReflect(nm));
   }
   // 歩道の立て看板（品書き）。灯りがついて、カエルが登れる
   if (shop.kind !== 'laundry' && rnd() < 0.75) {
@@ -343,7 +352,7 @@ function addStorefront(scene, colliders, shop, st, cx, w, fz, side, rnd) {
     board.position.set(cx + (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.5), WALK_Y + 0.36, out(0.55));
     board.rotation.y = rot + Math.PI / 2 + (rnd() - 0.5) * 0.4; // 通りの向きに並べる
     board.castShadow = board.receiveShadow = true;
-    scene.add(board); colliders.push(board);
+    scene.add(noReflect(board)); colliders.push(board);
   }
 }
 
@@ -500,10 +509,10 @@ function createBuildings(scene, colliders, rnd, street) {
           o.position.set(ax, ay, fz - side * 0.15);
           o.rotation.y = side > 0 ? 0 : Math.PI; // ファンを通りへ向ける
           o.castShadow = o.receiveShadow = true;
-          scene.add(o);
+          scene.add(noReflect(o));
           if (n === 'ac_unit') colliders.push(o);
         }
-        if (onWall) { const br = new THREE.Mesh(box(0.7, 0.03, 0.32, ax, ay - 0.015, fz - side * 0.16), new THREE.MeshStandardMaterial({ color: 0x2a2a2c, metalness: 0.5, roughness: 0.6 })); scene.add(br); colliders.push(br); }
+        if (onWall) { const br = new THREE.Mesh(box(0.7, 0.03, 0.32, ax, ay - 0.015, fz - side * 0.16), new THREE.MeshStandardMaterial({ color: 0x2a2a2c, metalness: 0.5, roughness: 0.6 })); scene.add(noReflect(br)); colliders.push(br); }
       }
       si++;
       x += w;
@@ -929,7 +938,7 @@ export function createCity(scene, colliders, { low = false, street }) {
     b.position.set(bx, WALK_Y, bz);
     b.rotation.set(0.07, yaw, 0, 'YXZ'); // 車体の長さの軸まわりに横へ傾ける（スタンドで立つ）
     b.castShadow = true;
-    scene.add(b);
+    scene.add(noReflect(b));
     // 当たり判定は単純な形に：車輪は薄い円盤（スポークの間をすり抜けず、車輪の面を登れる）、サドルと前かごは箱
     const col = new THREE.Group();
     for (const wx of [-0.52, 0.52]) col.add(new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 24).rotateX(Math.PI / 2).translate(wx, 0.33, 0)));

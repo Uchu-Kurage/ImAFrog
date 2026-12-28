@@ -183,6 +183,7 @@ async function init() {
   // 夜の街：月明かりはごく弱く、光はネオンと店の灯りが主役。空からの環境光はほぼ消す
   if (NIGHT) {
     sun.intensity = 0.35; sun.color.set(0x8aa0d0);
+    sun.castShadow = false; // 月明かりの影はほとんど見えないので、影の描画を省く（スマホの負荷）
     scene.environmentIntensity = 0.015; hemi.intensity = 0.4; hemi.color.set(0x2a3456); hemi.groundColor.set(0x1c1612);
     renderer.toneMappingExposure = 1.0;
     scene.fog = new THREE.FogExp2(0x15131c, 0.022);
