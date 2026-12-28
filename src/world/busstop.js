@@ -317,12 +317,13 @@ function vmFrontTexture() {
     if (!glow) { c.fillStyle = '#1f5fa8'; c.fillRect(0, 0, W, 60); c.fillStyle = '#fff'; c.font = 'bold 30px sans-serif'; c.fillText('つめた〜い', 26, 42); c.fillStyle = '#e8483a'; c.fillText('あたたか〜い', 290, 42); }
     // 見本の窓（3段×6列）
     const wx = 22, wy = 72, ww = W - 44, wh = 430;
-    c.fillStyle = glow ? '#d8dccf' : '#f6f7f3'; c.fillRect(wx, wy, ww, wh);
+    // 窓の奥は少し暗め（光るのは見本の缶と棚の照明）。白く飛ばないように
+    c.fillStyle = glow ? '#55584f' : '#f6f7f3'; c.fillRect(wx, wy, ww, wh);
     for (let r = 0; r < 3; r++) {
       for (let k = 0; k < 6; k++) {
         const x = wx + 14 + k * 78, y = wy + 14 + r * 140;
         const col = products[(r * 6 + k * 5) % products.length];
-        if (!glow) {
+        {
           const tall = (r + k) % 3 === 0;
           const cw = tall ? 34 : 44, ch = tall ? 96 : 76;
           const cx = x + 30 - cw / 2, cy = y + 92 - ch;
@@ -333,7 +334,9 @@ function vmFrontTexture() {
           if (tall) { c.fillRect(cx, cy + 16, cw, ch - 16); c.fillRect(cx + 9, cy, cw - 18, 18); }
           else c.fillRect(cx, cy, cw, ch);
           c.fillStyle = 'rgba(255,255,255,0.75)'; c.fillRect(cx + 4, cy + ch * 0.45, cw - 8, 10);
-          c.fillStyle = '#333'; c.font = 'bold 16px monospace'; c.fillText(rnd() < 0.5 ? '130' : '160', x + 12, y + 116);
+          if (!glow) { c.fillStyle = '#333'; c.font = 'bold 16px monospace'; c.fillText(rnd() < 0.5 ? '130' : '160', x + 12, y + 116); }
+          // 棚ごとの照明の帯（上が明るい）
+          if (glow && k === 0) { c.fillStyle = 'rgba(255,255,240,0.55)'; c.fillRect(wx, y - 8, ww, 6); }
         }
         // 押しボタン（光る）
         c.fillStyle = glow ? '#7fb6ff' : '#3d7fd6';
@@ -375,7 +378,7 @@ export function createVendingMachine(scene, colliders, { x = VM.x, z = VM.z, y =
   g.position.set(x, y, z);
   g.rotation.y = rotY;
   const { map, emissive, W, H } = vmFrontTexture();
-  const front = new THREE.MeshStandardMaterial({ map, color: 0xb8bbbd, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, envMapIntensity: 0.4 }); // 夕方：見本の窓とボタンが灯っている
+  const front = new THREE.MeshStandardMaterial({ map, color: 0xa2a5a8, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, envMapIntensity: 0.4 }); // 夕方：見本の窓とボタンが灯っている
   const body = new THREE.MeshStandardMaterial({ color: 0xa9adae, roughness: 0.55, metalness: 0.15, envMapIntensity: 0.4 });
   // 外装は Blender 製（丸い角、上のひさし、側面の継ぎ目、うしろの通気口）。前面の絵は、2cm へこんだ所にはめた板
   const main = street.getObjectByName('vm_shell').clone();
@@ -635,6 +638,12 @@ function rustyTinTex() {
   return canvasTex(256, 256, (c, w, h) => {
     const rnd = mulberry32(57);
     c.fillStyle = '#c8ccce'; c.fillRect(0, 0, w, h);
+    // 波板の山と谷：縦の細い明暗（弱い夕方の光でも凹凸が見えるように）
+    for (let x = 0; x < w; x += 4) {
+      const g = c.createLinearGradient(x, 0, x + 4, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0.18)'); g.addColorStop(0.5, 'rgba(0,0,0,0.16)'); g.addColorStop(1, 'rgba(255,255,255,0.18)');
+      c.fillStyle = g; c.fillRect(x, 0, 4, h);
+    }
     for (let i = 0; i < 26; i++) {
       const x = rnd() * w, len = h * (0.2 + rnd() * 0.8), wd = 2 + rnd() * 6;
       const g = c.createLinearGradient(0, 0, 0, len);
