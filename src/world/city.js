@@ -725,6 +725,12 @@ class People {
     const geo = (n) => street.getObjectByName(n).geometry;
     const G = Object.fromEntries(['torso', 'coat', 'head', 'hair', 'thigh', 'shin', 'shoe', 'upperarm', 'forearm', 'hand'].map((n) => [n, geo('person_' + n)]));
     const capGeo = mergeGeometries([new THREE.SphereGeometry(0.1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.73, -0.005), new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12).scale(1, 1, 1.3).translate(0, 1.73, 0.05)]);
+    // ビニール傘（開いた形）
+    const vinylGeo = new THREE.ConeGeometry(0.55, 0.2, 16, 1, true).translate(0, -0.1, 0); // 頂点が上の浅い円すい
+    const ribGeo = mergeGeometries(Array.from({ length: 8 }, (_, k) => new THREE.CylinderGeometry(0.004, 0.004, 0.58, 3).rotateZ(Math.PI / 2 - 0.36).translate(0.27, -0.1, 0).rotateY(k / 8 * Math.PI * 2)));
+    const shaftGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.75, 6).translate(0, -0.37, 0);
+    const vinylMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ec, transparent: true, opacity: 0.28, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false });
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.4, metalness: 0.4 });
     const umbGeo = mergeGeometries([
       new THREE.CylinderGeometry(0.012, 0.012, 0.9, 6).translate(0, -0.45, 0),
       new THREE.ConeGeometry(0.05, 0.6, 8).translate(0, -0.6, 0),
@@ -760,7 +766,16 @@ class People {
         return { sh, el };
       });
       // 閉じた傘や鞄を持つ人も
-      if (rnd() < 0.4) { const u = new THREE.Mesh(umbGeo, mat); u.position.set(0, -0.3, 0.02); arms[1].el.add(u); }
+      let umbClosed = null, umbOpen = null;
+      if (rnd() < 0.4) {
+        umbClosed = new THREE.Mesh(umbGeo, mat); umbClosed.position.set(0, -0.3, 0.02); arms[1].el.add(umbClosed);
+        // 雨が降ると開くビニール傘：透明な張りに白い骨、ネオンがうっすら透ける
+        umbOpen = new THREE.Group();
+        umbOpen.add(new THREE.Mesh(vinylGeo, vinylMat), new THREE.Mesh(ribGeo, ribMat), new THREE.Mesh(shaftGeo, ribMat));
+        umbOpen.position.set(0.14, 2.06, 0.12);
+        umbOpen.visible = false;
+        g.add(umbOpen);
+      }
       else if (rnd() < 0.5) { const bag = new THREE.Mesh(box(0.3, 0.24, 0.1, 0, -0.42, 0), mat); arms[0].el.add(bag); }
       g.scale.setScalar(s);
       g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
@@ -771,18 +786,28 @@ class People {
       const y = Math.abs(lane) > RW ? WALK_Y : 0;
       // 通りの外から歩いてくる
       const z = lane + (rnd() - 0.5) * 0.2;
-      const p = { g, legs, arms, dir, z, lane: z, y, x: -dir * (14 + rnd() * 18), v: 1.0 + rnd() * 0.5, ph: rnd() * 6, wait: 0, stepPrev: 0, mode: 'walk', heading: 0, t: 0 };
+      const p = { g, legs, arms, umbClosed, umbOpen, umbT: 0, dir, z, lane: z, y, x: -dir * (14 + rnd() * 18), v: 1.0 + rnd() * 0.5, ph: rnd() * 6, wait: 0, stepPrev: 0, mode: 'walk', heading: 0, t: 0 };
       // 最後の二人は、向かいの歩道の自販機の先で立ち話
-      if (i >= 9) Object.assign(p, { mode: 'idle', x: i === 9 ? -4.3 : -3.62, z: -2.15, y: WALK_Y, heading: i === 9 ? Math.PI / 2 : -Math.PI / 2 });
+      if (i >= 9) Object.assign(p, { mode: 'idle', x: i === 9 ? -4.3 : -3.62, z: -2.15, home: -2.15, y: WALK_Y, heading: i === 9 ? Math.PI / 2 : -Math.PI / 2 });
       this.list.push(p);
     }
   }
 
-  update(dt, frog) {
+  update(dt, frog, rain = 0) {
     const DOOR = (IZAKAYA.x0 + IZAKAYA.x1) / 2;
     for (const p of this.list) {
       let moving = false;
+      // 雨：傘を持つ人は開き、持たない人は早足に
+      if (p.umbOpen) {
+        p.umbT += ((rain > 0.25 ? 1 : 0) - p.umbT) * Math.min(1, dt * 2.5);
+        p.umbOpen.visible = p.umbT > 0.05;
+        p.umbOpen.scale.set(0.25 + 0.75 * p.umbT, 1, 0.25 + 0.75 * p.umbT);
+        p.umbClosed.visible = p.umbT < 0.5;
+      }
+      const hurry = p.umbOpen ? 1 : 1 + 0.45 * rain;
       if (p.mode === 'idle') {
+        // 立ち話の二人：雨が降ると、店先の軒下へ半歩下がる
+        p.z += ((rain > 0.3 ? p.home - 0.42 : p.home) - p.z) * Math.min(1, dt * 0.8);
         // 立ち話：ほとんど動かず、ときどき手ぶりをまじえて、体を少しゆらす
         p.t += dt;
         p.arms.forEach((a, k) => {
@@ -813,10 +838,10 @@ class People {
       } else {
         // 店の前でふと立ち止まる人も
         if (p.wait > 0) { p.wait -= dt; } else {
-          p.x += p.dir * p.v * dt;
+          p.x += p.dir * p.v * hurry * dt;
           if (Math.abs(p.x) > 32) { p.x = -p.dir * 32; p.wait = 2 + Math.random() * 8; }
           if (Math.random() < dt * 0.02 && Math.abs(p.x) < 8) p.wait = 1.5 + Math.random() * 3;
-          p.ph += dt * p.v * 5.2;
+          p.ph += dt * p.v * hurry * 5.2;
           moving = true;
         }
         p.heading = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -839,6 +864,8 @@ class People {
         a.sh.rotation.x = -Math.sin(ph) * 0.35 * walking;
         a.el.rotation.x = -0.25 - 0.15 * Math.max(0, -Math.sin(ph)) * walking;
       });
+      // 開いた傘を持つ右腕は、振らずに胸の前で柄をにぎる
+      if (p.umbT > 0.5) { p.arms[1].sh.rotation.x = -0.5; p.arms[1].el.rotation.x = -1.25; }
       p.g.position.set(p.x, p.y + Math.abs(Math.cos(p.ph)) * 0.03 * walking, p.z);
       p.g.rotation.set(0, p.heading, 0);
       // 足音：足が地面につくたび、近いほど大きく
@@ -972,7 +999,7 @@ export function createCity(scene, colliders, { low = false, street }) {
       }
       // 歩行者の青のあいだ、交差点のほうから「ピヨ、ピヨ」と誘導音（遠いので小さく）
       if (walk && people && Math.floor(c * 2) !== Math.floor((c - dt) * 2)) people.sfx?.piyo(Math.min(1, 6 / (Math.abs(Math.abs(frog.x) - 24) + 6)));
-      people?.update(dt, frog);
+      people?.update(dt, frog, this.rainAmount);
     },
   };
 }
