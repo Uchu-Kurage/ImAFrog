@@ -179,7 +179,7 @@ async function init() {
     renderer.toneMappingExposure = 1.05;
     scene.fog = new THREE.FogExp2(0x9a6a58, 0.0045); // 逆光の山は暗いシルエットに、うっすら紫がかった霞み
   }
-  if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、ひと気のないバス停。ときどき、バスが来る。';
+  if (MAP === 'busstop') document.querySelector('#start .lead').textContent = '夕暮れの、山あいのバス停。ときどき、バスが来る。';
   // 夜の街：月明かりはごく弱く、光はネオンと店の灯りが主役。空からの環境光はほぼ消す
   if (NIGHT) {
     sun.intensity = 0.35; sun.color.set(0x8aa0d0);
@@ -498,7 +498,7 @@ async function init() {
     $('start-cta').textContent = IS_TOUCH ? 'タップして続ける' : 'クリックして続ける';
     $('start').classList.add('arrive');
     document.querySelector('#start .lead').textContent = MAP === 'pond' ? '小道を下って、池のほとりへ戻ってきた。'
-      : MAP === 'busstop' ? '草のあいだを抜けると、夕日のさすアスファルトの道に出た。'
+      : MAP === 'busstop' ? '草のあいだを抜けると、いつのまにか日が傾いていた。山あいの道のバス停。'
       : MAP === 'city' ? 'バスを降りると、雨あがりの夜の街だった。'
       : ARRIVED === 'busstop' ? '踏み分け道をもどって、草原へ帰ってきた。' : '小道を抜けると、草原がひらけていた。';
     chosenMap = MAP;
@@ -576,7 +576,7 @@ async function init() {
   let last = performance.now();
   let dripTimer = 1;
   const lightOffset = SUN_DIR.clone().multiplyScalar(70);
-  // 夕方のバス停：遊んでいるうちに日が沈んでいく（約4分）。空・日差し・霞みの色を、沈んだあとの色へ
+  // 夕方のバス停：遊んでいるうちに日が沈んでいく（約6分）。空・日差し・霞みの色を、沈んだあとの色へ
   const dusk = DUSK ? {
     u: 0,
     sun0: sun.color.clone(), sun1: new THREE.Color(0xff5a3a),
@@ -591,7 +591,7 @@ async function init() {
   const texel = (SH * 2) / sun.shadow.mapSize.x;
   const lightBasis = new THREE.Matrix4().lookAt(new THREE.Vector3(), SUN_DIR.clone().negate(), new THREE.Vector3(0, 1, 0));
   const updateDusk = (dt) => {
-    dusk.u = Math.min(1, dusk.u + dt / 240);
+    dusk.u = Math.min(1, dusk.u + dt / 360); // 約6分で暮れきる
     const u = dusk.u, e = u * u * (3 - 2 * u);
     SUN_DIR.set(-0.8, 0.12 - 0.16 * e, -0.58).normalize();
     lightOffset.copy(SUN_DIR).multiplyScalar(70);
@@ -610,6 +610,7 @@ async function init() {
     // 入道雲も夕日が当たらなくなり、暮れ色に沈む
     for (const c of dusk.clouds) c.material.color.lerpColors(dusk.cloud0, dusk.cloud1, THREE.MathUtils.smoothstep(u, 0.25, 0.85));
     busStop.setEvening(u);
+    bus?.setNight(e); // 暮れるほど、バスの車内灯の窓が明るく見える
   };
   const lightInv = lightBasis.clone().invert();
   if (dusk) busStop.setEvening(0);

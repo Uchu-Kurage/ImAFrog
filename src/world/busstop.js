@@ -521,7 +521,7 @@ function createBusModel({ night = false, street }) {
     new THREE.Mesh(box(L, bodyH, W, 0, clear + bodyH / 2, 0)),
     ...wheels.map((w) => new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.28, 16).rotateX(Math.PI / 2).translate(w.position.x, w.position.y, w.position.z))),
   ];
-  return { group: g, door, wheels, colMeshes };
+  return { group: g, door, wheels, colMeshes, glass, frontGlass };
 }
 
 // z：車線の位置、stopX：停まる位置、t0：時間割のどこから始めるか、once：一度走り去ったらもう来ない
@@ -529,7 +529,8 @@ export class Bus {
   constructor(scene, world, sfx, { z = BUS_Z, stopX = STOP_X, t0 = 16 - 10, once = false, night = false, street, road = false } = {}) {
     this.road = road; // バス停の道（曲がりと上り）に沿って走る
     this.z = z; this.stopX = stopX; this.once = once;
-    const { group, door, wheels, colMeshes } = createBusModel({ night, street }); // 夜は車内灯の明るい窓
+    const { group, door, wheels, colMeshes, glass, frontGlass } = createBusModel({ night, street }); // 夜は車内灯の明るい窓
+    this.glass = [glass, frontGlass];
     this.group = group; this.door = door; this.wheels = wheels;
     scene.add(group);
     this.part = world.add(new MovingPart(colMeshes));
@@ -546,6 +547,9 @@ export class Bus {
     this._m = new THREE.Matrix4();
     this.place(999);
   }
+
+  // 暮れ具合 k（0..1）：車内灯の窓の明るさ
+  setNight(k) { for (const m of this.glass) m.emissiveIntensity = 0.25 + 0.85 * k; }
 
   place(x) {
     this.x = x;
