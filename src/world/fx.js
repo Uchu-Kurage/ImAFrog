@@ -83,8 +83,9 @@ export class WaterFx {
             float front = uLife;
             float x = (front - r) * 26.0;
             float band = sin(x) * exp(-x * x * 0.012) * step(0.0, x + 3.0);
-            float a = abs(band) * (1.0 - uLife) * (1.0 - smoothstep(0.85, 1.0, r)) * 0.42 * uStrength;
-            gl_FragColor = vec4(vec3(band > 0.0 ? 1.0 : 0.05), a);
+            // 明るい帯はまわりの光の映り込み程度に（真っ白な輪が浮いて見えないように）
+            float a = abs(band) * (1.0 - uLife) * (1.0 - smoothstep(0.85, 1.0, r)) * (band > 0.0 ? 0.26 : 0.34) * uStrength;
+            gl_FragColor = vec4(band > 0.0 ? vec3(0.62, 0.6, 0.52) : vec3(0.02), a);
           }`,
       });
       const mesh = new THREE.Mesh(geo, mat);
